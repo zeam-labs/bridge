@@ -3,7 +3,7 @@
  * Plugin Name: ZEAM Bridge
  * Plugin URI: https://zeambridge.com
  * Description: Put a gate, a paywall or both in front of your posts for AI agents, on your own site. Agents search and read over MCP and over HTTP; x402 clients pay for every tool, and MPP clients for a tool priced per call whose fee covers the gas of its transfer. No sign-up and no account: install, connect the wallet you are paid to, choose. Your earnings go to your own split, 90.01% to your wallet.
- * Version: 2.1.0
+ * Version: 2.1.1
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: ZEAM Labs, LLC
@@ -29,7 +29,7 @@ const ZEAM_PASS_META_METER = 'zeam-pass/meter';
 const ZEAM_PASS_LINE_OPS = ['open', 'prove', 'on', 'off', 'status', 'close'];
 const ZEAM_PASS_TIME_TOOLS = ['buy_time', 'line'];
 const ZEAM_PASS_BUILTIN_TOOLS = ['search_posts', 'read_post'];
-const ZEAM_PASS_VERSION = '2.1.0';
+const ZEAM_PASS_VERSION = '2.1.1';
 const ZEAM_PASS_MCP_SESSION = '/^mcp\.[A-Za-z0-9_-]{16}$/D';
 const ZEAM_PASS_HANG_UP_TIME = ' A call you hang up on burns until it returns: to stop the burn, send notifications/cancelled over MCP with its requestId and the line.';
 
@@ -1084,7 +1084,7 @@ function zeam_pass_openapi($mount = null)
             ? ['200' => ['description' => 'the result'], '400' => ['description' => 'invalid arguments'], '500' => ['description' => 'the tool failed']] + $missing + ($limit && empty($t['builtin']) ? ['429' => ['description' => "over {$limit} free calls an hour per address"]] : []) + ['503' => ['description' => "{$unready}. Retry later"]]
             : ['200' => ['description' => 'the result'], '400' => ['description' => zeam_pass_mode() === 'gate' ? 'invalid arguments; nothing is charged' : 'invalid arguments (error invalid_arguments), or a payment that does not decode (error bad_payment_header) or is neither a voucher nor a deposit (error bad_payment_type); nothing is charged']] + $missing + ['402' => ['description' => zeam_pass_mode() === 'gate' ? 'a zero-value x402 signature is required; nothing is paid' : ((($t['builtin'] ?? null) === 'buy_time' || ((zeam_pass_price_tag($name, $t) ?? [])['per'] ?? null) === 'unit' ? 'x402 payment required' : 'payment required: x402, or MPP when the 402 carries a Payment challenge') . ($timed ? '; on a line, the meter is off (error meter_off), the line is out of time (error out_of_time) or the channel is withdrawing (error channel_leaving)' : '') . '; a refund settling on the channel answers refund_settling')], '403' => ['description' => 'key not admitted' . ($timed ? '; on a line, no line with that credential (error line_unknown)' : '')], '499' => ['description' => 'the caller hung up or canceled the call, so it was stopped (error client_gone); nothing is charged' . ($timed ? ' per call, and on a line the line is billed for the time the call ran' : '')], '500' => ['description' => 'the tool failed; nothing is charged per call' . ($timed ? ', and on a line the call has used the time it ran' : '')], '503' => ['description' => $unavailable]] + ($timed ? ['429' => ['description' => 'too many calls are live on the line (error too_many_calls)']] : []);
         if ($name === 'line') {
-            $responses = ['200' => $responses['200'], '400' => ['description' => 'invalid arguments (error invalid_arguments), or a step refused (op line_failed, with code and why)'], '402' => ['description' => 'a refund settling on the channel answers refund_settling; "on" while a refund asked for on the channel is being worked out answers refund_pending'], '403' => ['description' => "no line with that credential, or the proof is not the payer's"], '404' => ['description' => 'no channel with that id here, or this seller sells no line time'], '409' => ['description' => 'the channel is leaving; code and why say so'], '500' => $responses['500'], '503' => ['description' => "the line could not be read right now (code line_unavailable; nothing changed, send it again), or {$unready}"]];
+            $responses = ['200' => $responses['200'], '400' => ['description' => 'invalid arguments (error invalid_arguments), or a step refused (op line_failed, with code and why)'], '402' => ['description' => 'a refund settling on the channel answers refund_settling; "on", or a prove that would open the first line on the channel, while a refund asked for on the channel is being worked out answers refund_pending (nothing opened; after a refused prove send open again after retry_after_seconds)'], '403' => ['description' => "no line with that credential, or the proof is not the payer's"], '404' => ['description' => 'no channel with that id here, or this seller sells no line time'], '409' => ['description' => 'the channel is leaving; code and why say so'], '500' => $responses['500'], '503' => ['description' => "the line could not be read right now (code line_unavailable; nothing changed, send it again), or {$unready}"]];
         }
         $op = ['operationId' => $name, 'summary' => $t['description']];
         $tag = zeam_pass_price_tag($name, $t);

@@ -5,6 +5,10 @@ The Bridge engine runs in your process. Your settle key, channel records and set
 90.01% of every sale, paid to your wallet through a split contract with no owner. ZEAM's relay sends the transactions your Bridge signs and
 pays their gas when the transaction covers its gas at the 9.99% fee.
 
+No onboarding: no account, no API key, no approval. ZEAM's relay sends the signed transactions and can't redirect them.
+The one thing you bring is a wallet address on Base that you control. Base mainnet is the only network: there is no
+testnet.
+
 Source: https://github.com/zeam-labs/bridge
 
 License: Apache-2.0. Patent pending.
@@ -24,7 +28,6 @@ import { bridge } from '@zeambridge/bridge'
 
 const agents = bridge({
   name: 'acme',
-  site: 'https://acme.example',
   mode: 'paywall',
   price: '0.02',
   payout: '0xYourWalletAddress',
@@ -63,7 +66,9 @@ hang-up, and without one a call whose caller hung up runs, and burns line time, 
 `agents.serve()` pass it for you.
 
 `payout` must be a real address; `bridge()` throws on a placeholder. Replace `0xYourWalletAddress` with a wallet
-address on Base that you control: your earnings are paid to it. Replace `name` and `site` with your own as well: `name` fixes your split's address, and `site` goes in the 402's resource and refund URL.
+address on Base that you control: your earnings are paid to it. Replace `name` with your own as well: it fixes your
+split's address. `site` is left out here, so the 402's resource and refund URL name the origin the request came to;
+behind a proxy, set `site` to your public origin.
 
 `examples/server.mjs` is a whole server on `node:http`. After `npm install` it is inside the package (in a checkout
 of the source it is `node/examples/server.mjs`):
@@ -73,12 +78,18 @@ of the source it is `node/examples/server.mjs`):
 
 It prints `acme on 18620`, the port it listens on; `PORT` sets another.
 
+Check it. Send the call an agent sends before it pays:
+
+    curl -i -X POST 127.0.0.1:18620/agents/v1/add -H 'content-type: application/json' -d '{"a":2,"b":3}'
+
+It answers `402 Payment Required` with your price, in the body and in the `PAYMENT-REQUIRED` header. Nothing is
+paid and no account is needed to see it.
+
 With no `name`, `bridge()` reads ./bridge.json, or ./pass.json where there is none (or the file named by `config`):
 
 ```json
 {
   "name": "acme",
-  "site": "https://acme.example",
   "mode": "paywall",
   "price": "0.02",
   "payout": "0xYourWallet"
@@ -107,6 +118,14 @@ Routes:
   the document, the 402 and the MPP `realm` name that origin, not the address the proxy calls. A directory fetches
   the document over HTTPS.
 - `POST /agents/refund`: buyer refunds (see Refunds).
+
+What an unpaid call is offered: `accepts` lists the x402 `batch-settlement` rows, USDC on Base (`eip155:8453`): the
+EIP-3009 row, the Permit2 row, and the EIP-3009 row again, last and identical, because some x402 indexers keep only
+the last row per scheme and network. For a tool priced per call the 402 also carries an MPP `evm` charge when ZEAM's
+fee on that one call (9.99%; 100% with `payoutIsFeeRecipient`) covers the gas of one USDC transfer plus 15%; at recent
+Base gas prices that is a price of about $0.02 or more. Below it the 402 offers x402, and an MPP session where you
+have turned `sessions` on.
+`agents.offers()` returns what a tool is offered now (see Your terms, read back).
 
 The agent side: https://zeampass.com/docs/agents
 
@@ -150,10 +169,12 @@ The agent side: https://zeampass.com/docs/agents
 - `stateDir` (default `$BRIDGE_STATE_DIR` or `./.pass`): keys, channel records,
   gate usage, line time and free-call counts.
 - `rpc` (default `https://mainnet.base.org`): a Base RPC URL, or an object
-  with `call(method, params)`.
-- `relay` (default `https://api.zeampass.com/relay`): ZEAM's relay.
+  with `call(method, params)`. Base mainnet only.
+- `relay` (default `https://api.zeampass.com/relay`): ZEAM's relay. It sends to Base what your Bridge signed, and
+  agents' deposits and MPP charges, and needs no registration. It can't redirect money: your split is fixed on
+  chain. The option takes another URL, but no other relay is published.
 - `credits` (default `https://api.zeampass.com/credits`): ZEAM's gate credit
-  service.
+  service, where a gate buys checks after the month's 10,000 free ones.
 - `tick` (default `60`): seconds between background runs; `false` turns the
   timer off.
 - `keys`: `{ settle, credit }` private keys in place of the ones in
@@ -202,6 +223,9 @@ environment setting changes them.
 
 A bad `name` or `payout`, a paywall without a price, or a `feeRecipient` or `creditIssuer` option throws when
 `bridge()` is called.
+
+Base mainnet (`eip155:8453`) is the only network, in USDC. There is no testnet and no test relay. An unpaid call
+costs nothing and shows your 402, so a setup can be checked without paying.
 
 ## Prices per tool
 

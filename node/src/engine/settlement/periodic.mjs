@@ -338,6 +338,7 @@ export class Refunds {
     const window = 1000 * Math.trunc(Number(this.cfg.refundWindowSecs))
     if (now - t > window || t - now > Refunds.FUTURE_SKEW_MS) return { ok: false, why: `issued ${issued} is outside the ${Math.trunc(Number(this.cfg.refundWindowSecs))}s window` }
     if (typeof signature !== 'string' || !/^(0x)?[0-9a-fA-F]{130}$/.test(signature)) return { ok: false, why: 'signature is missing or is not 65 bytes of hex' }
+    if (!Secp256k1.isCanonical(signature)) return { ok: false, why: 'signature is not in the one form taken: 65 bytes, v 27 or 28, low s' }
     const who = await Refunds.recovered(Refunds.message(channelId, issued), signature)
     if (who === null) return { ok: false, why: 'signature does not recover to an address' }
     return { ok: true, address: who }
@@ -842,10 +843,11 @@ export class Refunds {
 
   async refundGas(ch, live, call = null) {
     const bundled = Refunds.bundledClaim(ch, live)
-    const alreadyPaid = Refunds.gasCounted(ch, this.cfg.gas, await this.gas.relayPaid(ch.channelId))
+    const paid = await this.gas.relayPaidParts(ch.channelId)
+    const alreadyPaid = Refunds.gasCounted(ch, this.cfg.gas, paid?.gasUnits ?? null)
     const q = await this.gas.refund(bundled > 0n, true, alreadyPaid)
     if (q === null) return null
-    const counted = { alreadyPaid, freeGasUnits: this.cfg.gas.refund + (bundled > 0n ? this.cfg.gas.refundClaim : 0) }
+    const counted = { alreadyPaid, ...Refunds.paidFor(ch, this.cfg.gas, paid), claimRides: bundled > 0n, freeGasUnits: this.cfg.gas.refund + (bundled > 0n ? this.cfg.gas.refundClaim : 0) }
     const earned = this.microUSD(ch, (n(live.claimed) + bundled).toString())
     const feeMicroUSD = GasQuote.feeMicroUSD(earned, this.cfg.feeShare)
     const detailOf = (p) => ({ gasUnits: p.gasUnits, gasUnitsWithMargin: p.gasUnitsWithMargin, gasPriceWei: p.gasPriceWei, ethUSD: p.ethUSD, l1FeeWei: p.l1FeeWei, marginPercent: p.marginPercent, quotedBy: p.quotedBy })
@@ -865,12 +867,20 @@ export class Refunds {
     return Math.max(Refunds.gasAlreadyPaid(ch, gas), Number.isSafeInteger(relayPaid) && relayPaid > 0 ? relayPaid : 0)
   }
 
+  static paidFor(ch, gas, paid) {
+    const count = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.trunc(Number(v)) : 0)
+    if (!Number.isSafeInteger(paid?.gasUnits) || paid.gasUnits <= Refunds.gasAlreadyPaid(ch, gas)) return { furtherDeposits: count(ch?.depositsWePaid) > 1, earlierRefunds: count(ch?.refundGasWePaid) > 0 }
+    return { furtherDeposits: paid.deposits === null || paid.deposits > 1, earlierRefunds: paid.refundGasUnits === null || paid.refundGasUnits > 0 }
+  }
+
   static gasOf(gasInfo) {
-    return gasInfo.alreadyPaid > 0 ? 'its deposit, its refund, the further deposits and earlier refunds ZEAM paid for' : 'its deposit, its refund'
+    const paidFor = [...(gasInfo.furtherDeposits ? ['further deposits'] : []), ...(gasInfo.earlierRefunds ? ['earlier refunds'] : [])]
+    const parts = ['its deposit', 'its refund', ...(paidFor.length > 0 ? [`the ${paidFor.join(' and ')} ZEAM paid for`] : []), ...(gasInfo.claimRides ? ['the calls not yet settled'] : [])]
+    return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
   }
 
   static rule(cfg, gasInfo, pay) {
-    return `${refundRule(Math.round((cfg.gasBuffer - 1) * 100), pay)} Our fee is ${percent(cfg.feeShare)}% of what the buyer spent: $${Refunds.usd(gasInfo.feeMicroUSD)} on this channel, under the $${Refunds.usd(gasInfo.coverMicroUSD)} of gas it must cover (${Refunds.gasOf(gasInfo)} and the calls not yet settled, the margin included)`
+    return `${refundRule(Math.round((cfg.gasBuffer - 1) * 100), pay)} Our fee is ${percent(cfg.feeShare)}% of what the buyer spent: $${Refunds.usd(gasInfo.feeMicroUSD)} on this channel, under the $${Refunds.usd(gasInfo.coverMicroUSD)} of gas it must cover (${Refunds.gasOf(gasInfo)}, the margin included)`
   }
 
   async gasPaymentProblem(ch, asset, payTo, units, left, p) {

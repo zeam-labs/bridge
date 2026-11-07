@@ -190,7 +190,7 @@ final class Server
             return $microUSD === null ? '' : ' ($' . self::usd($microUSD) . ' now)';
         };
         $margin = $relayed !== null ? $relayed['marginPercent'] : (int) round(($this->cfg->gasBuffer - 1) * 100);
-        $figure = $gas === null ? '' : '$' . self::usd($gas) . ($relayed !== null ? ' at the relay\'s latest quote, ' : ' by this seller\'s estimate, ');
+        $figure = $gas === null ? '' : '$' . self::usd($gas) . ($relayed !== null ? ' at the relay\'s quote of the last minute, ' : ' by this seller\'s estimate, ');
         return [
             'pricing' => Pricing::pricing($p),
             'deposit' => 'First call on a channel deposits at least $' . self::usd($floor) . '. Later calls spend it. The unspent balance is refundable.',

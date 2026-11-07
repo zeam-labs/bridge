@@ -143,6 +143,9 @@ class GasQuote:
     def relay_paid(self, channel_id):
         return self.relay.paid(channel_id) if self.relay else None
 
+    def relay_paid_parts(self, channel_id):
+        return self.relay.paid_parts(channel_id) if self.relay else None
+
     def relay_refund_quote(self):
         key = "zeam_pass_relay_refund_quote"
         hit = self.cfg.cache.get(key)

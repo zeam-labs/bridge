@@ -173,7 +173,7 @@ class Server:
             return "" if micro_usd is None else " ($" + Server._usd(micro_usd) + " now)"
 
         margin = relayed["marginPercent"] if relayed is not None else int(php_round((self.cfg.gasBuffer - 1) * 100))
-        figure = "" if gas is None else "$" + Server._usd(gas) + (" at the relay's latest quote, " if relayed is not None else " by this seller's estimate, ")
+        figure = "" if gas is None else "$" + Server._usd(gas) + (" at the relay's quote of the last minute, " if relayed is not None else " by this seller's estimate, ")
         return {
             "pricing": pricing(p),
             "deposit": "First call on a channel deposits at least $" + Server._usd(floor)

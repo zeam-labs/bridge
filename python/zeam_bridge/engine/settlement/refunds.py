@@ -60,6 +60,8 @@ class Refunds:
             return {"ok": False, "why": f"issued {issued} is outside the {int(self.cfg.refundWindowSecs)}s window"}
         if not isinstance(signature, str) or re.fullmatch(r"(0x)?[0-9a-fA-F]{130}", signature) is None:
             return {"ok": False, "why": "signature is missing or is not 65 bytes of hex"}
+        if not Secp256k1.is_canonical(signature):
+            return {"ok": False, "why": "signature is not in the one form taken: 65 bytes, v 27 or 28, low s"}
         try:
             who = Secp256k1.recover_personal(Refunds.message(channel_id, issued), signature)
         except Exception:
@@ -637,11 +639,12 @@ class Refunds:
 
     def refund_gas(self, ch, live, call=None):
         bundled = Refunds.bundled_claim(ch, live)
-        already_paid = Refunds.gas_counted(ch, self.cfg.gas, self.gas.relay_paid(ch["channelId"]))
+        paid = self.gas.relay_paid_parts(ch["channelId"])
+        already_paid = Refunds.gas_counted(ch, self.cfg.gas, None if paid is None else paid["gasUnits"])
         q = self.gas.refund(bundled > 0, True, already_paid)
         if q is None:
             return None
-        counted = {"alreadyPaid": already_paid, "freeGasUnits": self.cfg.gas["refund"] + (self.cfg.gas["refundClaim"] if bundled > 0 else 0)}
+        counted = {"alreadyPaid": already_paid, **Refunds.paid_for(ch, self.cfg.gas, paid), "claimRides": bundled > 0, "freeGasUnits": self.cfg.gas["refund"] + (self.cfg.gas["refundClaim"] if bundled > 0 else 0)}
         earned = self._micro_usd(ch, str(n(live["claimed"]) + bundled))
         fee_micro_usd = GasQuote.fee_micro_usd(earned, self.cfg.feeShare)
 
@@ -674,13 +677,30 @@ class Refunds:
         return max(Refunds.gas_already_paid(ch, gas), told)
 
     @staticmethod
+    def paid_for(ch, gas, paid):
+        def count(v):
+            try:
+                c = to_int(v)
+            except (TypeError, ValueError):
+                return 0
+            return c if c > 0 else 0
+
+        units = None if paid is None else paid.get("gasUnits")
+        if not isinstance(units, int) or isinstance(units, bool) or units <= Refunds.gas_already_paid(ch, gas):
+            ch = ch or {}
+            return {"furtherDeposits": count(ch.get("depositsWePaid", 0)) > 1, "earlierRefunds": count(ch.get("refundGasWePaid", 0)) > 0}
+        return {"furtherDeposits": paid.get("deposits") is None or paid["deposits"] > 1, "earlierRefunds": paid.get("refundGasUnits") is None or paid["refundGasUnits"] > 0}
+
+    @staticmethod
     def gas_of(gas_info):
-        return "its deposit, its refund, the further deposits and earlier refunds ZEAM paid for" if gas_info.get("alreadyPaid", 0) > 0 else "its deposit, its refund"
+        paid_for = (["further deposits"] if gas_info.get("furtherDeposits") else []) + (["earlier refunds"] if gas_info.get("earlierRefunds") else [])
+        parts = ["its deposit", "its refund"] + (["the " + " and ".join(paid_for) + " ZEAM paid for"] if paid_for else []) + (["the calls not yet settled"] if gas_info.get("claimRides") else [])
+        return ", ".join(parts[:-1]) + " and " + parts[-1]
 
     @staticmethod
     def rule(cfg, gas_info, pay=None):
         return (refund_rule(int(php_round((cfg.gasBuffer - 1) * 100)), None if pay is None else php_str(pay)) + " Our fee is " + percent(cfg.feeShare) + "% of what the buyer spent: $" + Refunds.usd(gas_info["feeMicroUSD"])
-                + " on this channel, under the $" + Refunds.usd(gas_info["coverMicroUSD"]) + " of gas it must cover (" + Refunds.gas_of(gas_info) + " and the calls not yet settled, the margin included)")
+                + " on this channel, under the $" + Refunds.usd(gas_info["coverMicroUSD"]) + " of gas it must cover (" + Refunds.gas_of(gas_info) + ", the margin included)")
 
     def gas_payment_problem(self, ch, asset, pay_to, units, left, p):
         a = p.get("authorization")

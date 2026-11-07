@@ -172,7 +172,7 @@ export class Server {
     const where = this.refundWhere(refundUrl)
     const about = (microUSD) => (microUSD === null ? '' : ` ($${Server.usd(microUSD)} now)`)
     const margin = relayed !== null ? relayed.marginPercent : Math.round((this.cfg.gasBuffer - 1) * 100)
-    const figure = gas === null ? '' : `$${Server.usd(gas)} ${relayed !== null ? "at the relay's latest quote" : "by this seller's estimate"}, `
+    const figure = gas === null ? '' : `$${Server.usd(gas)} ${relayed !== null ? "at the relay's quote of the last minute" : "by this seller's estimate"}, `
     return {
       pricing: pricing(p),
       deposit: `First call on a channel deposits at least $${Server.usd(floor)}. Later calls spend it. The unspent balance is refundable.`,

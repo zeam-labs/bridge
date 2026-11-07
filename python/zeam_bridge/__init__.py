@@ -286,7 +286,7 @@ class _RpcError(Exception):
 class Bridge:
 
     def __init__(self, name, payout=None, mode="paywall", price=None, site=None, admit=None, relay=DEFAULT_RELAY,
-                 credits=DEFAULT_CREDITS, rpc=DEFAULT_RPC, state_dir=None, server_name=None, version="2.1.0", on_empty="refuse",
+                 credits=DEFAULT_CREDITS, rpc=DEFAULT_RPC, state_dir=None, server_name=None, version="2.1.1", on_empty="refuse",
                  refund_url=None, tick_seconds=60, relay_transport=None,
                  credits_http=None, settings=None, contact=None, payout_is_fee_recipient=False, prices=None, free=None, free_limit=None, time=None):
         self.name = name
@@ -670,10 +670,10 @@ class Bridge:
             refused = r.get("refused") or {}
             if "settling" in refused:
                 secs = refused["settling"]
-                return {"status": 402, "body": {"op": "line_failed", "code": "refund_settling", "why": f'a refund is settling on this channel, and a first line would switch its meter on. Nothing was opened: send {{"op":"open"}} again in {secs}s.', "retry_after_seconds": secs}}
+                return {"status": 402, "body": {"op": "line_failed", "code": "refund_settling", "why": f'a refund is settling on this channel, and a first line would switch its meter on. Nothing was opened: send {{"op":"open","channelId":"0x…"}} again in {secs}s.', "retry_after_seconds": secs}}
             if "judged" in refused:
                 secs = refused["judged"]
-                return {"status": 402, "body": {"op": "line_failed", "code": "refund_pending", "why": f'a refund asked for on this channel is being worked out, and the meter stays off until it is answered. Nothing was opened: send {{"op":"open"}} again in {secs}s.', "retry_after_seconds": secs}}
+                return {"status": 402, "body": {"op": "line_failed", "code": "refund_pending", "why": f'a refund asked for on this channel is being worked out, and the meter stays off until it is answered. Nothing was opened: send {{"op":"open","channelId":"0x…"}} again in {secs}s.', "retry_after_seconds": secs}}
             if not r["ok"]:
                 return fail(r["status"], r["code"], r["why"])
             return {"status": 200, "body": {"op": "opened", "credential": r["credential"], "channelId": ident, "msRemaining": r["msRemaining"], "metering": r["metering"]}}
@@ -996,7 +996,7 @@ class Bridge:
                 out["429"] = {"description": f"over {self.engine.free_limit} free calls an hour per address"}
             out["413"] = {"description": "the body is over the size this seller reads; nothing is charged"}
             if tool.get("name") == "line":
-                out.update({"400": {"description": "invalid arguments (error invalid_arguments), or a step refused (op line_failed, with code and why)"}, "402": {"description": "a refund settling on the channel answers refund_settling; \"on\" while a refund asked for on the channel is being worked out answers refund_pending"}, "403": {"description": "no line with that credential, or the proof is not the payer's"},
+                out.update({"400": {"description": "invalid arguments (error invalid_arguments), or a step refused (op line_failed, with code and why)"}, "402": {"description": "a refund settling on the channel answers refund_settling; \"on\", or a prove that would open the first line on the channel, while a refund asked for on the channel is being worked out answers refund_pending (nothing opened; after a refused prove send open again after retry_after_seconds)"}, "403": {"description": "no line with that credential, or the proof is not the payer's"},
                             "404": {"description": "no channel with that id here, or this seller sells no line time"}, "409": {"description": "the channel is leaving; code and why say so"},
                             "503": {"description": "the line could not be read right now (code line_unavailable; nothing changed, send it again)"}})
             return out

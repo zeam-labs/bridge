@@ -827,11 +827,11 @@ function zeam_pass_line_op($args, $headerCredential = '')
         }
         if (isset($r['refused']['settling'])) {
             $secs = $r['refused']['settling'];
-            return ['status' => 402, 'body' => ['op' => 'line_failed', 'code' => 'refund_settling', 'why' => "a refund is settling on this channel, and a first line would switch its meter on. Nothing was opened: send {\"op\":\"open\"} again in {$secs}s.", 'retry_after_seconds' => $secs]];
+            return ['status' => 402, 'body' => ['op' => 'line_failed', 'code' => 'refund_settling', 'why' => "a refund is settling on this channel, and a first line would switch its meter on. Nothing was opened: send {\"op\":\"open\",\"channelId\":\"0x…\"} again in {$secs}s.", 'retry_after_seconds' => $secs]];
         }
         if (isset($r['refused']['judged'])) {
             $secs = $r['refused']['judged'];
-            return ['status' => 402, 'body' => ['op' => 'line_failed', 'code' => 'refund_pending', 'why' => "a refund asked for on this channel is being worked out, and the meter stays off until it is answered. Nothing was opened: send {\"op\":\"open\"} again in {$secs}s.", 'retry_after_seconds' => $secs]];
+            return ['status' => 402, 'body' => ['op' => 'line_failed', 'code' => 'refund_pending', 'why' => "a refund asked for on this channel is being worked out, and the meter stays off until it is answered. Nothing was opened: send {\"op\":\"open\",\"channelId\":\"0x…\"} again in {$secs}s.", 'retry_after_seconds' => $secs]];
         }
         if (!$r['ok']) {
             return $fail($r['status'], $r['code'], $r['why']);

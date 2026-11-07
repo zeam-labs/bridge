@@ -70,6 +70,9 @@ class Refunds
         if (!is_string($signature) || preg_match('/^(0x)?[0-9a-fA-F]{130}$/D', $signature) !== 1) {
             return ['ok' => false, 'why' => 'signature is missing or is not 65 bytes of hex'];
         }
+        if (!Secp256k1::isCanonical($signature)) {
+            return ['ok' => false, 'why' => 'signature is not in the one form taken: 65 bytes, v 27 or 28, low s'];
+        }
         try {
             $who = Secp256k1::recoverPersonal(self::message($channelId, $issued), $signature);
         } catch (\Throwable $e) {
@@ -761,12 +764,13 @@ class Refunds
     public function refundGas(array $ch, array $live, $call = null)
     {
         $bundled = self::bundledClaim($ch, $live);
-        $alreadyPaid = self::gasCounted($ch, $this->cfg->gas, $this->gas->relayPaid($ch['channelId']));
+        $paid = $this->gas->relayPaidParts($ch['channelId']);
+        $alreadyPaid = self::gasCounted($ch, $this->cfg->gas, $paid === null ? null : $paid['gasUnits']);
         $q = $this->gas->refund(Big::sign($bundled) > 0, true, $alreadyPaid);
         if ($q === null) {
             return null;
         }
-        $counted = ['alreadyPaid' => $alreadyPaid, 'freeGasUnits' => $this->cfg->gas['refund'] + (Big::sign($bundled) > 0 ? $this->cfg->gas['refundClaim'] : 0)];
+        $counted = ['alreadyPaid' => $alreadyPaid] + self::paidFor($ch, $this->cfg->gas, $paid) + ['claimRides' => Big::sign($bundled) > 0, 'freeGasUnits' => $this->cfg->gas['refund'] + (Big::sign($bundled) > 0 ? $this->cfg->gas['refundClaim'] : 0)];
         $earned = $this->microUSD($ch, Big::strval(Big::add(Channels::n($live['claimed']), $bundled)));
         $feeMicroUSD = GasQuote::feeMicroUSD($earned, $this->cfg->feeShare);
         $detailOf = function (array $p) {
@@ -803,14 +807,43 @@ class Refunds
         return max(0, $deposits - 1) * $gas['deposit'] + $refunds;
     }
 
+    public static function paidFor($ch, array $gas, $paid)
+    {
+        $count = function ($v) {
+            return is_numeric($v) && $v > 0 ? (int) $v : 0;
+        };
+        if (!is_array($paid) || !is_int($paid['gasUnits']) || $paid['gasUnits'] <= self::gasAlreadyPaid($ch, $gas)) {
+            return [
+                'furtherDeposits' => is_array($ch) && isset($ch['depositsWePaid']) && $count($ch['depositsWePaid']) > 1,
+                'earlierRefunds' => is_array($ch) && isset($ch['refundGasWePaid']) && $count($ch['refundGasWePaid']) > 0,
+            ];
+        }
+        return ['furtherDeposits' => $paid['deposits'] === null || $paid['deposits'] > 1, 'earlierRefunds' => $paid['refundGasUnits'] === null || $paid['refundGasUnits'] > 0];
+    }
+
     public static function gasOf(array $gasInfo)
     {
-        return isset($gasInfo['alreadyPaid']) && $gasInfo['alreadyPaid'] > 0 ? 'its deposit, its refund, the further deposits and earlier refunds ZEAM paid for' : 'its deposit, its refund';
+        $parts = ['its deposit', 'its refund'];
+        $paidFor = [];
+        if (!empty($gasInfo['furtherDeposits'])) {
+            $paidFor[] = 'further deposits';
+        }
+        if (!empty($gasInfo['earlierRefunds'])) {
+            $paidFor[] = 'earlier refunds';
+        }
+        if ($paidFor !== []) {
+            $parts[] = 'the ' . implode(' and ', $paidFor) . ' ZEAM paid for';
+        }
+        if (!empty($gasInfo['claimRides'])) {
+            $parts[] = 'the calls not yet settled';
+        }
+        $last = array_pop($parts);
+        return implode(', ', $parts) . ' and ' . $last;
     }
 
     public static function rule($cfg, array $gasInfo, $pay = null)
     {
-        return \ZeamPass\Discovery::refundRule((int) round(($cfg->gasBuffer - 1) * 100), $pay) . ' Our fee is ' . \ZeamPass\Discovery::percent($cfg->feeShare) . '% of what the buyer spent: $' . self::usd($gasInfo['feeMicroUSD']) . ' on this channel, under the $' . self::usd($gasInfo['coverMicroUSD']) . ' of gas it must cover (' . self::gasOf($gasInfo) . ' and the calls not yet settled, the margin included)';
+        return \ZeamPass\Discovery::refundRule((int) round(($cfg->gasBuffer - 1) * 100), $pay) . ' Our fee is ' . \ZeamPass\Discovery::percent($cfg->feeShare) . '% of what the buyer spent: $' . self::usd($gasInfo['feeMicroUSD']) . ' on this channel, under the $' . self::usd($gasInfo['coverMicroUSD']) . ' of gas it must cover (' . self::gasOf($gasInfo) . ', the margin included)';
     }
 
     private function gasPaymentProblem(array $ch, array $asset, $payTo, $units, $left, array $p)

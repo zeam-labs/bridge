@@ -106,16 +106,24 @@ export class Relay {
   }
 
   async paid(channelId) {
+    return (await this.paidParts(channelId))?.gasUnits ?? null
+  }
+
+  async paidParts(channelId) {
     let r
     try {
       r = await this.transport('GET', `${this.url}/paid?channel=${String(channelId).toLowerCase()}`, null, 5)
     } catch {
       return null
     }
-    return Relay.paidOf(r, channelId)
+    return Relay.paidPartsOf(r, channelId)
   }
 
   static paidOf(r, channelId) {
+    return Relay.paidPartsOf(r, channelId)?.gasUnits ?? null
+  }
+
+  static paidPartsOf(r, channelId) {
     if (!r || Number(r.status) !== 200) return null
     let d
     try {
@@ -125,7 +133,9 @@ export class Relay {
     }
     if (d === null || typeof d !== 'object' || Array.isArray(d) || d.op !== 'gas_paid') return null
     if (typeof d.channelId !== 'string' || d.channelId.toLowerCase() !== String(channelId).toLowerCase()) return null
-    return Number.isSafeInteger(d.gasUnits) && d.gasUnits >= 0 ? d.gasUnits : null
+    if (!Number.isSafeInteger(d.gasUnits) || d.gasUnits < 0) return null
+    const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null)
+    return { gasUnits: d.gasUnits, deposits: count(d.deposits), refundGasUnits: count(d.refundGasUnits) }
   }
 
   async health() {
@@ -272,6 +282,10 @@ export class GasQuote {
 
   async relayPaid(channelId) {
     return this.relay ? this.relay.paid(channelId) : null
+  }
+
+  async relayPaidParts(channelId) {
+    return this.relay ? this.relay.paidParts(channelId) : null
   }
 
   async relayRefundQuote() {

@@ -5,6 +5,10 @@ The Bridge engine runs in your process: keys, channel records, gate usage and se
 the relay (gas for transactions that cover their own gas) and the credit service (gate checks). You keep 90.01% of
 every sale, paid to your own split.
 
+No onboarding: no account, no API key, no approval. ZEAM's relay sends the signed transactions and can't redirect them.
+The one thing you bring is a wallet address on Base that you control. Base mainnet is the only network: there is no
+testnet.
+
 Source: https://github.com/zeam-labs/bridge
 
 License: Apache-2.0. Patent pending.
@@ -17,39 +21,68 @@ Dependencies: `coincurve` (libsecp256k1, signing) and `pycryptodome` (Keccak, ke
 
 ## Start
 
+    pip install zeambridge fastapi uvicorn
+
+`app.py`, with FastAPI (Starlette mounts it the same way):
+
 ```python
+from fastapi import FastAPI
 from zeam_bridge import Bridge
 
 agents = Bridge(name="acme", payout="0xYourWalletAddress", price="0.01")
 
 @agents.tool(
-    description="A price for a symbol.",
+    description="Adds two numbers.",
     input_schema={
         "type": "object",
-        "properties": {"symbol": {"type": "string"}},
-        "required": ["symbol"],
+        "properties": {"a": {"type": "number"}, "b": {"type": "number"}},
+        "required": ["a", "b"],
     },
 )
-def quote(symbol):
-    return {"symbol": symbol, "price": lookup(symbol)}
-```
+def add(a, b):
+    return {"sum": a + b}
 
-FastAPI / Starlette:
-
-```python
+app = FastAPI()
 app.mount("/agents", agents.asgi())
-```
-
-Flask (`pip install flask`; werkzeug comes with it):
-
-```python
-from werkzeug.middleware.dispatcher import DispatcherMiddleware
-
-app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/agents": agents.wsgi()})
 ```
 
 Replace `0xYourWalletAddress`: `payout` is a wallet address on Base that you control, and your earnings are paid to
 it. `Bridge()` raises `ValueError` on a placeholder. Replace `acme` with your own `name` as well: it fixes your split's address.
+
+    uvicorn app:app --port 3000
+
+With Flask in place of FastAPI (`pip install zeambridge flask`; werkzeug comes with it), `app.py` is:
+
+```python
+from flask import Flask
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
+from zeam_bridge import Bridge
+
+agents = Bridge(name="acme", payout="0xYourWalletAddress", price="0.01")
+
+@agents.tool(
+    description="Adds two numbers.",
+    input_schema={
+        "type": "object",
+        "properties": {"a": {"type": "number"}, "b": {"type": "number"}},
+        "required": ["a", "b"],
+    },
+)
+def add(a, b):
+    return {"sum": a + b}
+
+app = Flask(__name__)
+app.wsgi_app = DispatcherMiddleware(app.wsgi_app, {"/agents": agents.wsgi()})
+```
+
+    flask --app app run --port 3000
+
+Check it. Send the call an agent sends before it pays:
+
+    curl -i -X POST 127.0.0.1:3000/agents/v1/add -H 'content-type: application/json' -d '{"a":2,"b":3}'
+
+It answers `402 Payment Required` with your price, in the body and in the `PAYMENT-REQUIRED` header. Nothing is
+paid and no account is needed to see it.
 
 Routes: `/agents/mcp` (MCP; payment in the tool call's `_meta`), `POST /agents/v1/<tool>` (x402 or MPP headers),
 `/agents/openapi.json` and `/agents/refund`, with CORS. Django mounts `agents.wsgi()` or `agents.asgi()` the same
@@ -60,18 +93,40 @@ In `openapi.json` each paid operation carries a `402` response and `x-payment-in
 `protocols`, and under `offers` the MPP `evm` charge its 402 carries now, where it carries one. Every operation says
 `security: []`: no API key; a paid tool is opened by the payment.
 
+What an unpaid call is offered: `accepts` lists the x402 `batch-settlement` rows, USDC on Base (`eip155:8453`): the
+EIP-3009 row, the Permit2 row, and the EIP-3009 row again, last and identical, because some x402 indexers keep only
+the last row per scheme and network. For a tool priced per call the 402 also carries an MPP `evm` charge when ZEAM's
+fee on that one call (9.99%; 100% with `payout_is_fee_recipient`) covers the gas of one USDC transfer plus 15%; at
+recent Base gas prices that is a price of about $0.02 or more, so at those prices the example above, at $0.01, is
+offered x402 only. The Python plugin offers no MPP session.
+
 MPP directories and validators look for `GET /openapi.json` at the root of your origin. Bridge mounted at `/agents`
 does not see that path, so add the route in your own app; `agents.discovery(origin, "/agents")` is the same document
 with each path written in full. Flask:
 
 ```python
+from flask import request
+
 @app.get("/openapi.json")
 def discovery():
     return agents.discovery(request.host_url, "/agents")
 ```
 
 FastAPI serves its own schema at `/openapi.json`: create the app with `FastAPI(openapi_url=None)` (or another path)
-and add the route the same way, with `str(request.base_url)` as the origin. Without that route there is no root
+and add the route the same way, with `str(request.base_url)` as the origin:
+
+```python
+from fastapi import FastAPI, Request
+from zeam_bridge import Bridge
+
+agents = Bridge(name="acme", payout="0xYourWalletAddress", price="0.01")
+app = FastAPI(openapi_url=None)
+app.mount("/agents", agents.asgi())
+
+@app.get("/openapi.json")
+def discovery(request: Request):
+    return agents.discovery(str(request.base_url), "/agents")
+``` Without that route there is no root
 document and a directory will not find your tools. Set `site` to your public origin when you run behind a proxy: the
 document, the 402 and the MPP `realm` then name that origin. A directory fetches the document over HTTPS.
 
@@ -119,10 +174,12 @@ Other keyword arguments to `Bridge(...)`:
   and in `openapi.json` `info.contact`.
 - `state_dir` (default `$BRIDGE_STATE_DIR` or `~/.zeam-pass/<name>`): keys,
   channel records, gate usage, line time and free-call counts.
-- `rpc` (default `https://mainnet.base.org`): a Base RPC URL.
-- `relay` (default `https://api.zeampass.com/relay`): ZEAM's relay.
+- `rpc` (default `https://mainnet.base.org`): a Base RPC URL. Base mainnet only.
+- `relay` (default `https://api.zeampass.com/relay`): ZEAM's relay. It sends to Base what your Bridge signed, and
+  agents' deposits and MPP charges, and needs no registration. It can't redirect money: your split is fixed on
+  chain. The argument takes another URL, but no other relay is published.
 - `credits` (default `https://api.zeampass.com/credits`): ZEAM's gate credit
-  service.
+  service, where a gate buys checks after the month's 10,000 free ones.
 - `refund_url`: the refund URL the 402 names.
 - `tick_seconds` (default `60`): seconds between background runs; `0` turns
   the thread off.

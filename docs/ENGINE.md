@@ -220,13 +220,13 @@ returns), `gasMicroUSD` (the quote), `feeMicroUSD`, `coverMicroUSD`, `gasUnits`,
 none), `payTo` (the relay's `/health` `sender`), `authorization` and `sign` (EIP-712 typed data of an EIP-3009
 `TransferWithAuthorization` of `gasMicroUSD` from the payer to `payTo`, valid `gasPaymentSecs`, 300), and
 `channelId`. Over MCP they are members of `data.problem`. Nothing is sent for a quote and the channel's hold is
-released. The payer signs `sign` and sends the close again with `gasPayment: {authorization, signature}` in the
+released. The payer signs `sign` and sends the close again with `"gasPayment": {"authorization": {"from": "0x…", "to": "0x…", "value": "…", "validAfter": "…", "validBefore": "…", "nonce": "0x…"}, "signature": "0x…"}` in the
 credential's payload. The engine checks it (from the channel's payer, to `payTo`, no more than the close returns,
-valid now and for 30 s more, signed by the payer, the token shows the nonce unused, and for the value of a quote it
-gave for this channel that has not expired, unless the relay's `POST /quote` for the close says the channel's fees
-cover it, when the payment goes with the close and is not taken); a payment that fails a check is
-answered with a fresh quote whose `detail` begins with the reason. A good one goes to the relay as one Multicall3
-`aggregate3`, no call allowed to fail: the payee's `deploy` when it has no code, the close, the payment. The relay
+valid now and for 30 s more, signed by the payer, the token shows the nonce unused, and the `value` and `nonce` of a
+quote it gave for this channel that has not expired, the quote's `authorization` as it came, unless the relay's
+`POST /quote` for the close says the channel's fees cover it, when the payment goes with the close and is not taken);
+a payment that fails a check is answered with a fresh quote whose `detail` begins with the reason. A good one goes to
+the relay as one Multicall3 `aggregate3`, no call allowed to fail: the payee's `deploy` when it has no code, the close, the payment. The relay
 estimates the group, prices it at the current gas price without the `deploy` (that gas is drawn against the seller's
 unearned allowance, not charged to the buyer) and sends it when the payment covers the cost; under it the relay
 answers `underpaid` with the cost, and the engine answers a new quote with `requoted: true` and `sendCostMicroUSD`.
@@ -345,7 +345,9 @@ built: `permit2` credentials, `Idempotency-Key`, the SSE `payment-need-voucher` 
      `code: "sent_not_shown"`, `txHash`, `retry_after_seconds` (2) and `Retry-After`; the hold is kept. The same
      credential sent again is not sent to the relay: once the receipt carries `AuthorizationUsed`, one request takes
      it, runs the tool and is delivered (a copy at the same time is told `this authorization is already in use`, one
-     after it `this authorization has already been used`; a tool that fails gives it back); once the receipt shows
+     after it `this authorization has already been used` while its `validBefore` holds, then `the authorization has
+     expired`, `verification-failed`, and after the challenge's `expires` `the challenge has expired`, `invalid-challenge`;
+     a tool that fails gives it back); once the receipt shows
      a revert and the token shows the authorization unused, the answer says nothing was charged and the hold is
      released, so the credential can be paid again; with no receipt yet it is `sent_not_shown` again. A hold left
      `sending` by a process that stopped is read again after twice `receiptTimeoutSecs` plus 60 s.

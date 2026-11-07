@@ -31,8 +31,32 @@ calls its default, ZEAM Prism (`https://mcp.zeamprism.com/mcp`).
     PASS_MCP_URL=https://seller.example/agents/mcp npx -y @zeampass/client --tools
     PASS_MCP_URL=https://seller.example/agents/mcp npx -y @zeampass/client --call add '{"a":1,"b":2}'
 
-Without `--call` or `--tools` the client is an MCP stdio server; over HTTP its `paid_fetch` tool pays a 402.
+Without `--call` or `--tools` the client is an MCP stdio server. In your MCP client's configuration:
+
+    {
+      "mcpServers": {
+        "pass": {
+          "command": "npx",
+          "args": ["-y", "@zeampass/client"],
+          "env": {
+            "PASS_PRIVATE_KEY": "0x…",
+            "PASS_MCP_URL": "https://seller.example/agents/mcp",
+            "PASS_MAX_SPEND": "5000000"
+          }
+        }
+      }
+    }
+
+It lists the seller's tools and its own `paid_fetch`, which calls any URL and pays its 402: an x402 `exact` payment,
+an MPP `evm` charge, or an x402 `batch-settlement` channel. It pays on the one network `PASS_NETWORK` names (default
+`eip155:8453`, Base; any `eip155` chain in viem's chain list). `paid_fetch` with `"pay": false` returns the terms and
+signs nothing.
 It pays by MPP session, over MCP and over HTTP, only where `PASS_SESSION_ESCROW` names the escrow (section 7, Sessions).
+
+`PASS_MAX_SPEND` is the spending limit, in micro-USD: what one run of the client may pay (default `10000000`, $10;
+`0` removes it). Every deposit, top-up and signed transfer counts when it is signed. Past the limit a call answers
+`x402_bridge_spend_cap_reached` and nothing is signed. The count starts when the client starts: a restart starts it
+again.
 
 - **Use the eip3009 row.** For USDC, the `accepts[]` row whose `extra` has `name` and `version` and no
   `assetTransferMethod` is EIP-3009: signed offline, no approval. The `"assetTransferMethod": "permit2"` row needs a
@@ -177,7 +201,8 @@ key_address(key)
 3. Use a new nonce per call. A signature is accepted once (again: `replayed`) for as long as its `validBefore`
    allows; x402 clients and `gate_proof` sign it valid 300 seconds. Every signature a key makes here (a proof, a
    voucher, an authorization, a grant, a line proof) is 65 bytes with `v` 27 or 28 and a low `s`, as wallets and
-   signing libraries produce it; a voucher or an authorization in another encoding is refused.
+   signing libraries produce it; a voucher, an authorization, a refund proof or a line proof in another encoding is refused
+   (400 `proof_invalid` or `bad_signature`); a grant or a credit note with `v` 0 or 1 still verifies, off chain.
 
 Node, with the x402 client:
 
@@ -307,12 +332,12 @@ when it was sent, or `op: "refund_signed"` for `selfSend` (section 5).
 | `funding_requires_open_fee` | 402 | the deposit is signed on a row of this call's `accepts` and is under the floor, or gas rose past the floor the 402 stated before the deposit was sent; nothing charged | deposit at least `neededMicroUSD` |
 | `channel_leaving` | 402; 409 on the line route | the channel is withdrawing | open a new channel |
 | `unknown_escrow` | 402; 409 on the refund and line routes | (Node) the channel's record names an escrow other than the one this payment is for, or one this seller does not serve; nothing charged or sent | pay on a new channel from this call's `accepts`; this seller does not refund that channel or open a line on it |
-| `refund_settling` | 402 | a refund is settling on this channel; nothing charged. A paid call (voucher or deposit), a line's `{"op":"on"}`, a `prove` that would open the channel's first line (nothing opened) and a call on a line each get it; `retry_after_seconds` is when to ask again | retry after `retry_after_seconds` |
-| `refund_pending` | 402 | (line route) `{"op":"on"}`, or a `prove` that would open the channel's first line, while a refund asked for on the channel is being worked out: its proof verified and the chain shows a balance, so the line's meter is off until the refund is answered; nothing changed; `retry_after_seconds` | retry after `retry_after_seconds`. Once the refund is refused, `{"op":"on"}` rides the line again; once it is sent, the line is closed |
+| `refund_settling` | 402 | a refund is settling on this channel; nothing charged. A paid call (voucher or deposit), a line's `{"op":"on"}`, a `prove` that would open the channel's first line (nothing opened) and a call on a line each get it; `retry_after_seconds` is when to ask again | retry after `retry_after_seconds`: the paid call, `{"op":"on"}` or the call on the line again; after a refused `prove`, `open` again, not the same `prove` (its challenge is spent, and a `prove` sent again answers 400 `no_challenge`) |
+| `refund_pending` | 402 | (line route) `{"op":"on"}`, or a `prove` that would open the channel's first line, while a refund asked for on the channel is being worked out: its proof verified and the chain shows a balance, so the line's meter is off until the refund is answered; nothing changed; `retry_after_seconds` | retry after `retry_after_seconds`: `{"op":"on"}` again; after a refused `prove`, `open` again, not the same `prove` (its challenge is spent, and a `prove` sent again answers 400 `no_challenge`). Once the refund is refused, `{"op":"on"}` rides the line again; once it is sent, the line is closed |
 | `refund_outstanding` | 402 | the channel has an unsent signed refund | send it (the transaction in the answer), or open a new channel |
 | `settle_failed` | 402 | the payment did not settle; not delivered. Nothing was charged, unless `message` says your deposit was sent and has not landed, or landed after the call was given up: a deposit that lands is in your channel | when `message` names a deposit, pay the next call with a voucher once your channel holds it; otherwise call again with a new payment |
 | `sent_not_shown` | 402 | (MPP, `verification-failed`) an MPP charge, or a session's open, top-up or close, was sent and the seller's node does not show it yet; `txHash` (a session's answer has none while the relay has not handed the seller a transaction), `retry_after_seconds` and a `Retry-After` header. The call was not delivered and nothing more is sent for it | send the same credential again after `retry_after_seconds`: it is taken once. Once a charge's transfer shows, the call is delivered, once; once the chain shows it reverted with the authorization unused, the answer says nothing was charged and the same credential can pay again |
-| `gas_payment_needed` | 402 | (MPP session close, `verification-failed`) the channel's fees (its spend times the fee address's share of the seller's split) do not cover the gas of its open, of every top-up and close request the relay sent for it, and of its close, plus 15%; nothing sent. The answer is the close's gas quote: `gasMicroUSD` (L1 fee and 15% margin included, `quotedBy` `relay` or `engine`), `leftMicroUSD`, `returnedMicroUSD`, `feeMicroUSD`, `coverMicroUSD`, the gas figures, `payTo`, `authorization` and `sign`. With a sentence before the quote in `detail`, a `gasPayment` you sent was refused and this is a new quote; with `requoted: true` and `sendCostMicroUSD`, your payment is under what sending costs | sign `sign` (EIP-3009 `TransferWithAuthorization`) and send the close again, the same voucher, with `"gasPayment": {"authorization": {…}, "signature": "0x…"}` in its payload, `authorization` the answer's as it came, at least 30 s before its `validBefore` (5 minutes after the quote): one transaction closes the channel and takes the gas from what returns. Or leave without the seller (section 7, Leaving) |
+| `gas_payment_needed` | 402 | (MPP session close, `verification-failed`) the channel's fees (its spend times the fee address's share of the seller's split) do not cover the gas of its open, of every top-up and close request the relay sent for it, and of its close, plus 15%; nothing sent. The answer is the close's gas quote: `gasMicroUSD` (L1 fee and 15% margin included, `quotedBy` `relay` or `engine`), `leftMicroUSD`, `returnedMicroUSD`, `feeMicroUSD`, `coverMicroUSD`, the gas figures, `payTo`, `authorization` and `sign`. With a sentence before the quote in `detail`, a `gasPayment` you sent was refused and this is a new quote; with `requoted: true` and `sendCostMicroUSD`, your payment is under what sending costs | sign `sign` (EIP-3009 `TransferWithAuthorization`) and send the close again, the same voucher, with `"gasPayment": {"authorization": {"from": "0x…", "to": "0x…", "value": "…", "validAfter": "…", "validBefore": "…", "nonce": "0x…"}, "signature": "0x…"}` in its payload, `authorization` the answer's as it came, at least 30 s before its `validBefore` (5 minutes after the quote): one transaction closes the channel and takes the gas from what returns. Or leave without the seller (section 7, Leaving) |
 | `nothing_to_return` | 402 | (MPP session close, `verification-failed`) the close's gas is not less than what the close returns, and the channel's fees do not cover it; `returnedMicroUSD` 0; nothing sent | keep paying calls with vouchers from the deposit, or leave at your own gas from the channel's payer: `requestClose(channelId)` on the escrow, then `withdraw(channelId)` after its 15-minute grace period (section 7, Leaving, way 3) |
 | `gas_unpriced` | 402 | (MPP session close, `verification-failed`) the channel's fees do not cover the close's gas, and the gas cannot be priced now; `retry_after_seconds` (60) and a `Retry-After` header, `leftMicroUSD`; nothing sent | send the close again after `retry_after_seconds`, or leave without the seller (section 7, Leaving) |
 | `no_payment` | 402 | (gate) no `PAYMENT-SIGNATURE`, or not base64 JSON of an x402 payment | sign the zero-amount requirement with your key |
@@ -339,7 +364,7 @@ when it was sent, or `op: "refund_signed"` for `selfSend` (section 5).
 | `gas_unpriced` | 503 | (refund route) refund gas cannot be priced, or the relay is unreachable | retry after `retry_after_seconds`, or send `"selfSend": true` |
 | `refund_unavailable` | 503 | (refund route) the seller's refund handler failed, it could not hold the channel for the refund, or more refund requests on the channel are already being worked out than the seller takes at once (four); nothing sent; `retry_after_seconds` | retry after `retry_after_seconds` |
 | `refund_error` | 409 | (refund route) the refund could not be built, sent or recorded; nothing sent. Always `retry_after_seconds`; `leftMicroUSD` where the balance was read, and the gas figures only where the relay did not send | retry after `retry_after_seconds` |
-| `gas_payment_needed` | 409 | (refund route, `op: "refund_quote"`) channel fees (`feeMicroUSD`) < `coverMicroUSD`, the gas the rule in section 5 counts, with its 15% margin; `gasMicroUSD` is the quoted refund gas, L1 fee included (`l1FeeWei`), 15% margin, priced by the relay (`quotedBy: "relay"`) or the seller (`quotedBy: "engine"`). With `requoted: true` and `sendCostMicroUSD`: your payment is under the send cost (the cost rose, or you signed less than the quote); nothing sent; a new quote | sign `sign` (EIP-712) and POST again with a new `issued` and `signature`, plus `gasPayment: {authorization, signature}`, within 5 minutes. The request switched the line's meter off, if the channel has a line: `POST <base>/line {"op":"on","credential":"<yours>"}` to ride it again |
+| `gas_payment_needed` | 409 | (refund route, `op: "refund_quote"`) channel fees (`feeMicroUSD`) < `coverMicroUSD`, the gas the rule in section 5 counts, with its 15% margin; `gasMicroUSD` is the quoted refund gas, L1 fee included (`l1FeeWei`), 15% margin, priced by the relay (`quotedBy: "relay"`) or the seller (`quotedBy: "engine"`). With `requoted: true` and `sendCostMicroUSD`: your payment is under the send cost (the cost rose, or you signed less than the quote); nothing sent; a new quote | sign `sign` (EIP-712) and POST again with a new `issued` and `signature`, plus `"gasPayment": {"authorization": {"from": "0x…", "to": "0x…", "value": "…", "validAfter": "…", "validBefore": "…", "nonce": "0x…"}, "signature": "0x…"}`, within 5 minutes. The request switched the line's meter off, if the channel has a line: `POST <base>/line {"op":"on","credential":"<yours>"}` to ride it again |
 
 MCP transport errors are JSON-RPC: `-32700` the body is not JSON, `-32600` not a JSON-RPC request, `-32601` no such
 method, `-32602` bad `params`, `-32603` the server failed.
@@ -394,16 +419,23 @@ apply the same comparison. An unsettled call rides the refund as a claim and add
   `returnedMicroUSD`, `payTo` (the relay's gas wallet, its `/health` `sender`), `authorization` and `sign` (EIP-712
   typed data of an EIP-3009 `TransferWithAuthorization` of `gasMicroUSD` USDC from your payer to `payTo`). Sign
   `sign` with the payer (viem: `account.signTypedData(answer.sign)`) and POST again with a new `issued` and
-  `signature`, plus `gasPayment: {authorization, signature}`. One transaction sends the refund, then the gas payment;
+  `signature`, plus `"gasPayment": {"authorization": {"from": "0x…", "to": "0x…", "value": "…", "validAfter": "…", "validBefore": "…", "nonce": "0x…"}, "signature": "0x…"}`. One transaction sends the refund, then the gas payment;
   you need no USDC or ETH beforehand. Answer: `op: "refunded"`, `returnedMicroUSD` (out of the escrow),
   `gasMicroUSD` (your payment); net = `returnedMicroUSD - gasMicroUSD`.
 - **Refund gas ≥ balance:** 409 `nothing_to_return`; `leftMicroUSD` stays in the channel, `returnedMicroUSD` 0.
 - **`"selfSend": true`:** 200 `op: "refund_signed"`, `microUSD` (the full balance), `transaction`
   (`{chainId, to, data, value}`, a signed refund you send from any wallet with ETH on Base for gas), `why`, and
   `timeReturnedMs` when line time was returned. Asked again before it is sent: the same `transaction`.
-- **No answer from the seller:** `initiateWithdraw` from the payer's wallet, for at most the `balance` minus
-  `totalClaimed` the escrow's `channels(channelId)` returns (more reverts), then `finalizeWithdraw` after the
-  channel's `withdrawDelay` (it pays the payer), each with ETH on Base for gas.
+- **No answer from the seller:** from the channel's payer (or its `payerAuthorizer`), send `initiateWithdraw(config, amount)`
+  for at most the `balance` minus `totalClaimed` the escrow's `channels(getChannelId(config))` returns (more reverts),
+  then `finalizeWithdraw(config)` after the channel's `withdrawDelay` (it pays `config.payer`), each with ETH on Base for gas.
+  The escrow is `0x4020074e9dF2ce1deE5A9C1b5c3f541D02a10003` and the full signatures are
+  `initiateWithdraw((address,address,address,address,address,uint40,bytes32),uint128)` and
+  `finalizeWithdraw((address,address,address,address,address,uint40,bytes32))`: `config` is the channel's `channelConfig`
+  exactly as the 402 and your channel record give it, in this order: `(payer, payerAuthorizer, receiver,
+  receiverAuthorizer, token, withdrawDelay, salt)`, and `amount` is in the token's base units. With Foundry:
+  `cast send 0x4020074e9dF2ce1deE5A9C1b5c3f541D02a10003 "initiateWithdraw((address,address,address,address,address,uint40,bytes32),uint128)" "(<payer>,<payerAuthorizer>,<receiver>,<receiverAuthorizer>,<token>,<withdrawDelay>,<salt>)" <amount>`,
+  then the same with `"finalizeWithdraw((address,address,address,address,address,uint40,bytes32))"` and the config alone.
 
 While a refund is settling on a channel, a paid call, a line's `{"op":"on"}` and a call on the line each get 402 `refund_settling` with `retry_after_seconds`; nothing is charged. Retry after it. On a WordPress seller every request waits for a free PHP worker, so a paid call sent during a burst of refund requests is answered only after the burst; if the refund was sent by then, the paid call is answered as the channel then stands: 402 `payment_invalid` with the channel's state after the refund (`channelState`), nothing charged. Deposit again to call on.
 
@@ -506,7 +538,14 @@ links are `https://api.zeampass.com/c/<token>/mcp`.
 4. `POST /c/<token>/prepare {"payer": "<your wallet>", "amount": "1.00", "salt": "<the pass's salt>"}` answers
    `typedData`: an EIP-3009 `ReceiveWithAuthorization` of `amount` from your wallet. Sign it (no gas), then
    `POST /c/<token>/deposit` with the prepare answer plus `signature`. The service sends the deposit and pays the
-   gas, only into a channel to this pass's seller, in its asset. Every deposit, a top-up too, must reach the seller's
+   gas, only into a channel to this pass's seller, in its asset. A pass has one channel, and the service never
+   sends money anywhere the pass cannot see: once the pass is linked (or its prepared channel holds a balance), a
+   prepare is a top-up of that channel whether or not you send `salt`; its answer carries the channel's `salt` and
+   `channelId`. A prepare from another payer, or with another salt, answers `409 pass_in_use` with `channelId` (and
+   the channel's `payer` or `salt`): top up from the channel's payer, or fund the next pass. A deposit for any other
+   channel of a linked pass answers `409 pass_in_use` with `channelId` and `deposit`, and is not sent. Without
+   `salt` on a pass with no channel yet, the service draws a random one and keeps it for that payer's next prepare.
+   Every deposit, a top-up too, must reach the seller's
    floor, the quote's `minimumUSD` read again at the deposit ($0.01 where the seller states none): under it, `400`
    with the floor in `error`, and nothing moved. `503 deposit_not_sent` with `retry_after_seconds`:
    nothing moved; send the same request again. `502 deposit_unconfirmed` with `transaction`: it was sent; do not send it
@@ -531,7 +570,7 @@ links are `https://api.zeampass.com/c/<token>/mcp`.
 6. `POST /c/<token>/refund` returns the balance: it calls the seller's refund route with the channel config, so a
    pass with no calls is refunded too.
    - Seller quotes gas: `409 needsSignature`. Sign `sign` with your wallet and POST
-     `/c/<token>/refund` again with `{gasPayment: {authorization, signature}}`. A quote changes nothing; the pass keeps paying until a refund is
+     `/c/<token>/refund` again with `{"gasPayment": {"authorization": {"from": "0x…", "to": "0x…", "value": "…", "validAfter": "…", "validBefore": "…", "nonce": "0x…"}, "signature": "0x…"}}`. A quote changes nothing; the pass keeps paying until a refund is
      sent or its withdrawal is handed to you. A requote (`requoted: true`): nothing sent, no withdrawal; sign the new one.
    - Seller says retry (any answer with `retry_after_seconds`, such as `refund_error`): `409` with the seller's
      `code` (also as `error`), a `message`, `retry_after_seconds` and a `Retry-After` header; nothing starts, and a gas
@@ -569,10 +608,11 @@ The charge: method `evm`, intent `charge`, USDC on Base (chain 8453), credential
    `validBefore` no later than the challenge's `expires`, `nonce` the keccak256 of the JSON array `[id, realm]` as UTF-8,
    written compactly: `["<id>","<realm>"]`, no space after the comma (Python: `json.dumps([id, realm], separators=(",", ":"), ensure_ascii=False)`).
 2. Resend with `Authorization: Payment <credential>` or `Payment-Authorization: Payment <credential>`. The credential
-   is the base64url, without padding, of the JSON `{"challenge": {…}, "payload": {…}}`. `challenge` is the challenge's
-   parameters as the header gave them, `request` and `opaque` still the base64url strings they came as. `payload` is
-   `{"type": "authorization", "from": "0x…", "to": "0x…", "value": "…", "validAfter": "0", "validBefore": "…", "nonce": "0x…", "signature": "0x…"}`: what you
-   signed, the three numbers as base-10 strings, `nonce` and `signature` as `0x` hex. Over MCP:
+   is the base64url, without padding, of the JSON `{"challenge": {"id": "…", "realm": "…", "method": "evm", "intent":
+   "charge", "request": "…", "expires": "…", "opaque": "…"}, "payload": {"type": "authorization", "from": "0x…", "to":
+   "0x…", "value": "…", "validAfter": "0", "validBefore": "…", "nonce": "0x…", "signature": "0x…"}}`. `challenge` is
+   the challenge's parameters as the header gave them, `request` and `opaque` still the base64url strings they came as.
+   `payload` is what you signed, the three numbers as base-10 strings, `nonce` and `signature` as `0x` hex. Over MCP:
    `params._meta["org.paymentauth/credential"]`, the same object as JSON, the challenge echoed as `_meta` gave it: `request` a JSON object, `opaque` the base64url string.
 3. The answer carries `Payment-Receipt` (MCP: `result._meta["org.paymentauth/receipt"]`). Its `reference` is the
    transaction.
@@ -585,7 +625,7 @@ The charge: method `evm`, intent `charge`, USDC on Base (chain 8453), credential
   `retry_after_seconds`. Once the transfer shows, the call is delivered, once. Once the chain shows that the transfer
   reverted and the authorization is unused, the answer says nothing was charged, and the same credential can pay
   again. A charge is never delivered twice: a copy sent while one is being delivered is told
-  `this authorization is already in use`, and a copy sent after it is told `this authorization has already been used`.
+  `this authorization is already in use`, and a copy sent after it is told `this authorization has already been used` while the authorization's own `validBefore` holds; after `validBefore` a copy is told `the authorization has expired` (`verification-failed`), and after the challenge's `expires`, `the challenge has expired` (`invalid-challenge`). Nothing is taken again in any of the three.
 - **The payer's wallet needs no ETH.** The ZEAM relay sends the transfer.
 - **No Payment challenge on a 402.** ZEAM's fee on that call does not cover the gas of one transfer plus 15% (or the
   seller had no gas price under 60 s old for that 402) and the seller offers no session, or the tool is priced by use, or the call buys line time.
@@ -612,7 +652,9 @@ The charge: method `evm`, intent `charge`, USDC on Base (chain 8453), credential
 - **A refused credential:** 402 with a problem `type` ending `malformed-credential`, `invalid-challenge` or
   `verification-failed`; `detail` says which check. It carries a fresh challenge of each intent the tool's 402 offers,
   and none when the 402 offers none. Like a session refusal, it never carries the x402 terms' `deposit` sentence, in
-  its body or its `PAYMENT-REQUIRED`. Over MCP, which has no headers, its `structuredContent` is its body with the terms
+  its body or its `PAYMENT-REQUIRED`. A charge credential whose `x-grant` is refused is not a refused credential in this
+  sense: it is answered 402 `bad_grant` as any per-call payment with a bad grant is (section 4), with the x402 terms,
+  their `deposit` sentence and a fresh challenge, and no problem `type`. Over MCP, which has no headers, its `structuredContent` is its body with the terms
   its `PAYMENT-REQUIRED` carries (`x402Version`, `resource` and the rest), as every 402 over MCP is: what it carries over
   HTTP, in one object. Only `detail` (the check the credential failed, which depends on how it was sent) and `resource`
   (the address asked) differ. A tool priced by use, a purchase of line time and a gate do not read an MPP
@@ -660,7 +702,7 @@ it. Trust none of the `session` member; check it on Base:
 3. The payee factory above answers `addressOf(signer, receiver)` with the challenge's `recipient`.
 
 **The credential.** As for the charge: `Authorization: Payment <credential>`, the base64url, without padding, of
-`{"challenge": {…}, "payload": {…}}` with the challenge echoed as the header gave it; over MCP the same object in
+the same JSON, the challenge echoed as the header gave it (`"intent": "session"`) and `payload` one of those below; over MCP the same object in
 `params._meta["org.paymentauth/credential"]`. A credential of `type` `hash` adds `"source":
 "did:pkh:eip155:8453:<payer>"`. The draft is published at https://paymentauth.org/draft-evm-session-00 and each
 `payload` below is its own (section 10.2). In every one, amounts are
@@ -705,14 +747,14 @@ call: a call is paid only by a voucher for exactly that, so one for less or more
 deposit is refused `amount-exceeds-deposit`. One voucher for the whole deposit is accepted and pays no call by
 itself: the answer is `insufficient-balance` with `requiredCumulative`, the amount to sign. One call runs on a
 channel at a time. The answer carries `Payment-Receipt`: `reference` is the channel id, `acceptedCumulative` your
-highest voucher, `spent` what the calls have cost. A voucher may carry the draft's `deposit`, which opens or tops
-up the channel in the same credential: `{"action": "open", "type": "authorization", "authorization": {…},
+highest voucher, `spent` what the calls have cost. A voucher's payload may carry the draft's `"deposit"` member, which
+opens or tops up the channel in the same credential: `{"action": "open", "type": "authorization", "authorization": {"from": "0x…", "to": "0x…", "value": "…", "validAfter": "0", "validBefore": "…", "nonce": "0x…"},
 "signature": "0x…", "salt": "0x…"}` (and `authorizedSigner`) for an open, with the voucher's own `cumulativeAmount`
-and `signature` as its first voucher, or `{"action": "topUp", "type": "authorization", "authorization": {…},
+and `signature` as its first voucher, or `{"action": "topUp", "type": "authorization", "authorization": {"from": "0x…", "to": "0x…", "value": "…", "validAfter": "0", "validBefore": "…", "nonce": "0x…"},
 "signature": "0x…", "salt": "0x…"}` for a top-up of `authorization.value`.
 
 **Top up.** `{"action": "topUp", "type": "authorization", "channelId": "0x…", "salt": "0x…", "authorization":
-{…}, "signature": "0x…", "additionalDeposit": "…"}`. `additionalDeposit` is `authorization.value`, `salt` is 32
+{"from": "0x…", "to": "0x…", "value": "…", "validAfter": "0", "validBefore": "…", "nonce": "0x…"}, "signature": "0x…", "additionalDeposit": "…"}`. `additionalDeposit` is `authorization.value`, `salt` is 32
 random bytes new for this top-up, and the authorization's nonce is
 `keccak256(abi.encode(channelId, additionalDeposit, from, salt))`, the types `(bytes32, uint128, address,
 bytes32)`. Or, at your own gas from the channel's payer, approve the escrow for the top-up, send its `topUp(channelId,
@@ -733,7 +775,7 @@ been paid:
    fees (its spend times the fee address's share of the seller's split) cover the gas of its open, of every top-up and
    close request the relay sent for it, and of its close, plus 15%. When
    they do not, the close is answered `verification-failed` with `code: "gas_payment_needed"` and a refund's gas
-   quote: sign `sign` and send the close again with `"gasPayment": {"authorization": {…}, "signature": "0x…"}` in its
+   quote: sign `sign` and send the close again with `"gasPayment": {"authorization": {"from": "0x…", "to": "0x…", "value": "…", "validAfter": "…", "validBefore": "…", "nonce": "0x…"}, "signature": "0x…"}` in its
    payload, `authorization` the answer's as it came, and one
    transaction closes the channel and takes the gas in USDC from what returns, with no ETH
    (`code: "nothing_to_return"` when the gas is not less than what returns).
@@ -741,8 +783,8 @@ been paid:
    channelId,uint256 nonce,uint256 deadline)` in the escrow's domain (a voucher's: name `EVM Payment Channel`, version
    `1`, chain 8453, the escrow) and POST the escrow call
    `requestCloseWithAuthorization(channelId, nonce, deadline, payerSignature)` to
-   `https://api.zeampass.com/relay/relay` as `{"calls": [{"to": "<escrow>", "data": "0x…"}], "split": <the 402's
-   session member>}`. `nonce` is any number the payer has not used on this channel (32 random bytes; the escrow's
+   `https://api.zeampass.com/relay/relay` as `{"calls": [{"to": "<escrow>", "data": "0x…"}], "split": "<the 402's
+   session member>"}`. `nonce` is any number the payer has not used on this channel (32 random bytes; the escrow's
    `isPayerNonceUsed(payer, channelId, nonce)` says), `deadline` the Unix time after which the escrow refuses the
    call (a few minutes ahead), and `split` the whole `session` member, `{receiver, signer, split, salt}`, as the 402
    gave it. The answer's `results` holds one entry per call: `hash` when it was sent, `held: true` with `sendAfter` and
@@ -754,7 +796,7 @@ been paid:
    payer. The relay sends the two free when the fees on what the channel has settled cover the gas of its open, of
    every top-up and close request the relay sent for it, and of its exit, plus 15%; when they do not it answers `code: "gas_payment_needed"`. Then
    `POST https://api.zeampass.com/relay/quote` with `{"call": {"to": "<escrow>", "data": "<the request>"}, "split":
-   <the session member>}`: it answers `op: "refund_gas_quote"`, `shape: {"session": "exit", "payment": true}`,
+   "<the session member>"}`: it answers `op: "refund_gas_quote"`, `shape: {"session": "exit", "payment": true}`,
    `quoteMicroUSD` (the gas of the request and the withdrawal, 15% included, in USDC base units), `payTo` (the relay's
    gas wallet) and `covered`, with the other figures of a refund's quote (section 5). Sign the withdrawal and a USDC
    `TransferWithAuthorization` of `quoteMicroUSD` from the payer to `payTo`, in USDC's domain as for the charge (step
@@ -763,13 +805,13 @@ been paid:
    withdrawal's `deadline` at least 60 s after that. POST the request together with a Multicall3
    (`0xcA11bde05977b3631167028862bE2a173976CA11`) `aggregate3` of the withdrawal and the gas payment, neither allowed
    to fail, as two `calls`: `{"calls": [{"to": "<escrow>", "data": "<the request>"}, {"to": "<Multicall3>", "data":
-   "0x…"}], "split": <the session member>}`, the second `data` the `aggregate3([{"target": "<escrow>",
+   "0x…"}], "split": "<the session member>"}`, the second `data` the `aggregate3([{"target": "<escrow>",
    "allowFailure": false, "callData": "<the withdrawal>"}, {"target": "<USDC>", "allowFailure": false, "callData":
    "<transferWithAuthorization(from, to, value, validAfter, validBefore, nonce, signature)>"}])`, `signature` the
    65 bytes. The relay sends the request, holds the rest and sends it after the grace period, once the
    chain's time is past the payment's `validAfter`, with no ETH; the same call posted before then answers `held`
    again. These two calls are ZEAM's additions to the draft's escrow.
-3. **Without the seller or the relay, at your own gas.** The payer sends the draft's `requestClose(channelId)` to the
+3. **Without the seller or the relay, at your own gas.** The channel's payer sends the draft's `requestClose(channelId)` to the
    escrow, and `withdraw(channelId)` after the same 15 minutes. This needs ETH on Base and nothing from anyone.
 
 A channel with a close requested takes no more vouchers (`channel-finalized`). A top-up the payer funds cancels the
@@ -781,7 +823,7 @@ the session draft's `invalid-signature`, `signer-mismatch`, `amount-exceeds-depo
 `challenge-not-found` and `insufficient-balance` (402), `channel-not-found` and `channel-finalized` (410) and
 `transaction-reverted` (409); and `malformed-credential`, `invalid-challenge` and `verification-failed` (402;
 `verification-failed`: the relay declined, a call is in flight, or a transaction has no receipt yet).
-A session refusal carries `deposit` only where its problem names one, in base units and the same over HTTP and MCP, and never the x402 terms' `deposit` sentence; nor does a `bad_grant` answered to a session credential, body or `PAYMENT-REQUIRED`.
+A session refusal carries `deposit` only where its problem names one, in base units and the same over HTTP and MCP, and never the x402 terms' `deposit` sentence; nor does a `bad_grant` answered to a session credential, body or `PAYMENT-REQUIRED`; a `bad_grant` answered to a charge credential carries the x402 terms with their `deposit` sentence, as every `bad_grant` on a per-call payment does.
 A `verification-failed` with `code: "sent_not_shown"` means your open, top-up or close was sent and the seller's node
 does not show it yet: send the same credential again after `retry_after_seconds`; it is taken once.
 

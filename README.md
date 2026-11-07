@@ -14,6 +14,10 @@ Formerly ZEAM :: Pass: `@zeam-labs/pass` and `zeam-pass` keep working and point 
 
 The seller keeps 90.01% of every sale; 9.99% goes to ZEAM. A gate's first 10,000 checks a month are free.
 
+No onboarding: no account, no API key, no approval. ZEAM's relay sends the signed transactions and can't redirect them.
+The one thing a seller brings is a wallet address on Base that it controls. Base mainnet is the only network: there
+is no testnet.
+
 ## Install and a minimal example
 
 ZEAM :: Bridge is a plugin for Node.js, Python and WordPress: a paywall, a gate or both in front of your API or MCP server.
@@ -33,7 +37,6 @@ import { bridge } from '@zeambridge/bridge'
 
 const agents = bridge({
   name: 'acme',
-  site: 'https://acme.example',
   mode: 'paywall',
   price: '0.02',
   payout: '0xYourWalletAddress',
@@ -54,8 +57,11 @@ app.use(agents.express('/agents'))
 app.listen(3000)
 ```
 
-Save it as `app.mjs` and run `node app.mjs`. Options, prices per tool, the gate and fetch hosts:
-[node/README.md](node/README.md)
+Save it as `app.mjs` and run `node app.mjs`. Check it: an unpaid call answers 402 with the price.
+
+    curl -i -X POST http://127.0.0.1:3000/agents/v1/add -H 'content-type: application/json' -d '{"a":2,"b":3}'
+
+Options, prices per tool, the gate and fetch hosts: [node/README.md](node/README.md)
 
 ### Python, with FastAPI
 
@@ -75,18 +81,24 @@ app = FastAPI()
 app.mount("/agents", agents.asgi())
 ```
 
-Save it as `app.py` and run `uvicorn app:app --port 3000`. Flask, Django and the options:
-[python/README.md](python/README.md)
+Save it as `app.py` and run `uvicorn app:app --port 3000`. Check it: an unpaid call answers 402 with the price.
+
+    curl -i -X POST http://127.0.0.1:3000/agents/v1/multiply -H 'content-type: application/json' -d '{"a":2,"b":3}'
+
+Flask, Django and the options: [python/README.md](python/README.md)
 
 ### WordPress
 
 No code. Download the plugin zip from https://zeambridge.com/install#wordpress-h and use Plugins → Add New →
-Upload Plugin. Before you activate, add `define('ZEAM_BRIDGE_KEY', '…');` (32 or more random characters) to
+Upload Plugin. The plugin is ZEAM Bridge; its zip, folder and routes keep the name it had before 2.0.0, so the file
+is `zeam-pass-2.1.1.zip` from zeampass.com and agents call `/wp-json/zeam-pass/`. Before you activate, add `define('ZEAM_BRIDGE_KEY', '…');` (32 or more random characters) to
 `wp-config.php` and keep it. Activate, connect your payout wallet on the plugin's settings page, and choose gate,
-paywall or both. Agents get two tools over your posts, `search_posts` and `read_post`. The steps in full:
+paywall or both. Agents get two tools over your posts, `search_posts` (argument `q`) and `read_post` (argument
+`id`). Check it, your site's address in place of your.site, with `POST https://your.site/wp-json/zeam-pass/v1/search_posts` and the body `{"q":"hello"}`: an
+unpaid call answers 402. The steps in full:
 [wordpress/zeam-pass/readme.txt](wordpress/zeam-pass/readme.txt)
 
-Site: https://zeambridge.com · Agents: https://zeampass.com/docs/agents · Selling: https://zeambridge.com/docs/sell
+Site: https://zeambridge.com · Docs: https://zeambridge.com/install · Agents: https://zeampass.com/agents
 
 This repository is the published source of each release. Issues are welcome; changes are made upstream.
 

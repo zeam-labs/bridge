@@ -11,12 +11,16 @@ us. Agents get in with a key. Install the plugin; connect your payout wallet.
 - **Both:** listed keys, paid per call.
 
 The engine runs in your process with your keys. ZEAM holds none of your money or keys and makes no admission
-decisions.
+decisions. Its relay keeps, per split, the gas it paid and the fees earned; its credit service keeps a file per purchase with your payout address and plugin name (see /privacy).
+
+No onboarding: no account, no API key, no approval. ZEAM's relay sends the signed transactions and can't redirect
+them. The one thing you bring is a wallet address on Base that you control. Base mainnet is the only network: there
+is no testnet.
 
 ## Set up
 
 1. **Install the plugin:** Node `@zeambridge/bridge`, Python `zeambridge`, WordPress `ZEAM Bridge`: `npm install @zeambridge/bridge`
-   (Node ≥18) / `pip install zeambridge` (Python ≥3.9) / download https://zeampass.com/downloads/zeam-pass-2.1.0.zip and use
+   (Node ≥18) / `pip install zeambridge` (Python ≥3.9) / download https://zeampass.com/downloads/zeam-pass-2.1.1.zip and use
    Plugins → Add New → Upload Plugin; before you activate it, add `define('ZEAM_BRIDGE_KEY', '…');` (32 or more random
    characters) to wp-config.php and keep it.
 2. **Connect your payout wallet.** Your earnings go there. It admits no one; the gate admits the keys you list.
@@ -26,8 +30,7 @@ Node takes these options or reads ./bridge.json; Python takes them as keyword ar
 a settings page.
 
 ```json
-{ "name": "acme", "site": "https://acme.example", "mode": "paywall", "price": "0.02",
-  "payout": "0xYourWalletAddress" }
+{ "name": "acme", "mode": "paywall", "price": "0.02", "payout": "0xYourWalletAddress" }
 ```
 
 The agent side: [docs/AGENTS.md](../../docs/AGENTS.md).
@@ -95,7 +98,7 @@ Keys: `description`, `inputSchema`, `outputSchema` (the result's JSON Schema, op
 
 - **Split.** Earnings go to your split contract: no owner, ZEAM included; no one can change it. It pays 90.01% to
   your wallet and 9.99% to ZEAM.
-- **Gas.** An agent needs no ETH to pay on the USDC row without Permit2, and you, the seller, need none to be paid. ZEAM's relay sends what your Bridge signed, to where it signed it (claims, payouts and refunds for your channels), and agents' deposits and MPP charges, which the agent signed. It pays the gas of every deposit it sends; of a claim or payout when
+- **Gas.** An agent needs no ETH to pay on the USDC row without Permit2 (the Permit2 row's one-time approval is sent from the channel's payer), and you, the seller, need none to be paid. ZEAM's relay sends what your Bridge signed, to where it signed it (claims, payouts and refunds for your channels), and agents' deposits and MPP charges, which the agent signed. It pays the gas of every deposit it sends; of a claim or payout when
   ZEAM's 9.99% fee on it covers that gas; and of an MPP charge on the same rule (a charge whose fee does not cover it is not sent: the call is not delivered and nothing is charged). A refund has its own rule, under Refunds.
 - **Payouts.** Automatic once ZEAM's 9.99% fee on a payout covers its gas. The first payout waits for more sales: it also creates your
   split, which costs more gas.
@@ -146,7 +149,7 @@ the escrow, and what a session earns you passes through your payee contract, bel
   it claims covers the gas. The payout that follows sweeps the payee to your split, distributes the split and
   withdraws to your wallet, by the rule under Payouts below break-even. You need no ETH.
 - **A buyer leaves.** On a buyer's close you are paid what it spent and the rest of its deposit returns to it in the
-  same transaction; the relay sends that free when the channel's fees cover the gas of its open, of every top-up and
+  same transaction; the relay sends that and pays its gas when ZEAM's fee on what it spent covers the gas of its open, of every top-up and
   close request the relay sent for it, and of its close, plus 15%, and
   otherwise takes the gas in USDC from what returns to the buyer, who needs no ETH. A buyer
   can also leave without you: it asks the escrow to close and withdraws after 15 minutes, and a background run
@@ -245,6 +248,9 @@ needs ETH on Base for gas. Nothing else a seller does needs ETH.
 
 - **The ZEAM :: Bridge relay:** sends to Base the transactions your Bridge signed (claims, payouts and refunds for your channels) and
   agents' deposits and MPP charges. It pays the gas of every deposit it sends, and of a claim, payout, refund or MPP charge by the rules under Money.
-- **The ZEAM :: Bridge credit service:** sells gate checks.
+  It needs no registration, and it can't redirect money: your split is fixed on chain. The `relay` setting (on WordPress,
+  Relay under Advanced) can name another relay, but no other relay is published.
+- **The ZEAM :: Bridge credit service:** sells gate checks after the month's 10,000 free ones (the `credits`
+  setting; on WordPress, Credits under Advanced).
 
-Neither holds anything of yours.
+Neither holds the seller's money or keys. The relay keeps, per split, the gas it paid and the fees earned; the credit service keeps a file per purchase with the seller's payout address and plugin name (see /privacy).

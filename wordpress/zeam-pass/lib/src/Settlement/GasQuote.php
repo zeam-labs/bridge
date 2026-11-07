@@ -205,6 +205,11 @@ final class GasQuote
         return $this->relay ? $this->relay->paid($channelId) : null;
     }
 
+    public function relayPaidParts($channelId)
+    {
+        return $this->relay ? $this->relay->paidParts($channelId) : null;
+    }
+
     public function relayRefundQuote()
     {
         $key = 'zeam_pass_relay_refund_quote';

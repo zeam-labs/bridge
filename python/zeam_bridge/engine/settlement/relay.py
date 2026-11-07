@@ -110,14 +110,23 @@ class Relay:
         return Relay._quoted(r)
 
     def paid(self, channel_id):
+        parts = self.paid_parts(channel_id)
+        return None if parts is None else parts["gasUnits"]
+
+    def paid_parts(self, channel_id):
         try:
             r = self.transport("GET", self.url + "/paid?channel=" + str(channel_id).lower(), None, 5)
         except Exception:
             return None
-        return Relay.paid_of(r, channel_id)
+        return Relay.paid_parts_of(r, channel_id)
 
     @staticmethod
     def paid_of(r, channel_id):
+        parts = Relay.paid_parts_of(r, channel_id)
+        return None if parts is None else parts["gasUnits"]
+
+    @staticmethod
+    def paid_parts_of(r, channel_id):
         if not r or r.get("status") is None or int(r["status"]) != 200:
             return None
         try:
@@ -128,10 +137,16 @@ class Relay:
             return None
         if not isinstance(d.get("channelId"), str) or d["channelId"].lower() != str(channel_id).lower():
             return None
-        units = d.get("gasUnits")
-        if isinstance(units, bool) or not isinstance(units, (int, float)) or units != units or units in (float("inf"), float("-inf")):
+
+        def count(v):
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")):
+                return None
+            return int(v) if v == int(v) and 0 <= v <= 9007199254740991 else None
+
+        units = count(d.get("gasUnits"))
+        if units is None:
             return None
-        return int(units) if units == int(units) and 0 <= units <= 9007199254740991 else None
+        return {"gasUnits": units, "deposits": count(d.get("deposits")), "refundGasUnits": count(d.get("refundGasUnits"))}
 
     @staticmethod
     def _quoted(r):

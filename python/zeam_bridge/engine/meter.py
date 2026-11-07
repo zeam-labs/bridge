@@ -573,6 +573,8 @@ class TimeMeter:
         if not self.change(channel_id, take):
             return {"ok": False, "status": 400, "code": "no_challenge", "why": 'no live challenge with that nonce. Send {"op":"open","channelId":"0x…"} again and sign what it returns.'}
         try:
+            if not Secp256k1.is_canonical(signature):
+                return {"ok": False, "status": 400, "code": "bad_signature", "why": "the signature does not recover: it is not in the one form taken: 65 bytes, v 27 or 28, low s"}
             who = Secp256k1.recover_personal(Clock.line_message(channel_id, nonce), str(signature if signature is not None else "")).lower()
         except Exception as e:
             return {"ok": False, "status": 400, "code": "bad_signature", "why": f"the signature does not recover: {str(e)[:80]}"}

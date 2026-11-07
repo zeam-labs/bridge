@@ -462,6 +462,7 @@ export class TimeMeter {
     if (!live) return { ok: false, status: 400, code: 'no_challenge', why: 'no live challenge with that nonce. Send {"op":"open","channelId":"0x…"} again and sign what it returns.' }
     let who
     try {
+      if (!Secp256k1.isCanonical(signature)) return { ok: false, status: 400, code: 'bad_signature', why: 'the signature does not recover: it is not in the one form taken: 65 bytes, v 27 or 28, low s' }
       who = (await Secp256k1.recoverPersonal(Clock.lineMessage(channelId, nonce), String(signature ?? ''))).toLowerCase()
     } catch (e) {
       return { ok: false, status: 400, code: 'bad_signature', why: `the signature does not recover: ${String(e?.message ?? e).slice(0, 80)}` }

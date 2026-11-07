@@ -101,15 +101,27 @@ final class Relay
 
     public function paid($channelId)
     {
+        $parts = $this->paidParts($channelId);
+        return $parts === null ? null : $parts['gasUnits'];
+    }
+
+    public function paidParts($channelId)
+    {
         try {
             $r = call_user_func($this->transport, 'GET', $this->url . '/paid?channel=' . strtolower((string) $channelId), null, 5);
         } catch (\Throwable $e) {
             return null;
         }
-        return self::paidOf($r, $channelId);
+        return self::paidPartsOf($r, $channelId);
     }
 
     public static function paidOf($r, $channelId)
+    {
+        $parts = self::paidPartsOf($r, $channelId);
+        return $parts === null ? null : $parts['gasUnits'];
+    }
+
+    public static function paidPartsOf($r, $channelId)
     {
         if (!is_array($r) || !isset($r['status']) || (int) $r['status'] !== 200) {
             return null;
@@ -121,11 +133,17 @@ final class Relay
         if (!isset($d['channelId']) || !is_string($d['channelId']) || strtolower($d['channelId']) !== strtolower((string) $channelId)) {
             return null;
         }
-        $units = isset($d['gasUnits']) ? $d['gasUnits'] : null;
-        if (!(is_int($units) || (is_float($units) && is_finite($units) && floor($units) === $units))) {
+        $count = function ($v) {
+            if (!(is_int($v) || (is_float($v) && is_finite($v) && floor($v) === $v))) {
+                return null;
+            }
+            return $v >= 0 && $v <= 9007199254740991 ? (int) $v : null;
+        };
+        $units = $count(isset($d['gasUnits']) ? $d['gasUnits'] : null);
+        if ($units === null) {
             return null;
         }
-        return $units >= 0 && $units <= 9007199254740991 ? (int) $units : null;
+        return ['gasUnits' => $units, 'deposits' => $count(isset($d['deposits']) ? $d['deposits'] : null), 'refundGasUnits' => $count(isset($d['refundGasUnits']) ? $d['refundGasUnits'] : null)];
     }
 
     private static function quoted($r)

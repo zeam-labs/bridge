@@ -78,7 +78,7 @@ export class Sessions {
   static NOTHING_TO_RETURN = 'nothing_to_return'
   static GAS_PAYMENT_MARGIN_SECS = 30
   static GAS_SIGNATURE_MAX = 2 + 2 * 4096
-  static GAS_QUOTES_KEPT = 8
+  static GAS_QUOTES_KEPT = 16
   static OWN_GAS = "Or leave at your own gas from the channel's payer: requestClose on the escrow, and withdraw after its grace period."
   static PROBLEMS = Object.freeze(Object.keys(KINDS))
 
@@ -766,15 +766,20 @@ export class Sessions {
   }
 
   static quoted(record, authorization, nowSecs) {
-    const kept = Sessions.gasQuotes(record, nowSecs).filter((q) => q.value !== authorization.value)
-    record.session = { ...(record.session ?? {}), gasQuotes: [...kept, { value: authorization.value, until: Number(authorization.validBefore) }].slice(-Sessions.GAS_QUOTES_KEPT) }
+    const kept = Sessions.gasQuotes(record, nowSecs).filter((q) => q.nonce !== authorization.nonce)
+    record.session = { ...(record.session ?? {}), gasQuotes: [...kept, { value: authorization.value, nonce: authorization.nonce, until: Number(authorization.validBefore) }].slice(-Sessions.GAS_QUOTES_KEPT) }
     return record
   }
 
-  static unquoted(record, value, nowSecs) {
+  static unquoted(record, authorization, nowSecs) {
     const quotes = Sessions.gasQuotes(record, nowSecs)
-    if (quotes.some((q) => q.value === value)) return null
-    return quotes.length === 0 ? `gasPayment is ${value}, and no close gas is quoted on this channel now` : `gasPayment is ${value}, not the ${quotes[quotes.length - 1].value} quoted`
+    const value = authorization.value
+    const same = quotes.find((q) => q.nonce === authorization.nonce)
+    if (same !== undefined && same.value === value) return null
+    if (quotes.length === 0) return `gasPayment is ${value}, and no close gas is quoted on this channel now`
+    const quoted = same ?? quotes[quotes.length - 1]
+    if (quoted.value !== value) return `gasPayment is ${value}, not the ${quoted.value} quoted`
+    return `gasPayment's nonce ${authorization.nonce} is not one quoted on this channel: send the authorization as it came`
   }
 
   async gasPaymentProblem(ctx, record, live, offered) {
@@ -836,7 +841,7 @@ export class Sessions {
         } else {
           const bad = await this.gasPaymentProblem(ctx, record, live, offered)
           if (bad !== null) throw await this.gasQuote(ctx, record, live, call, bad)
-          const unquoted = Sessions.unquoted(record, offered.authorization.value, ctx.nowSecs)
+          const unquoted = Sessions.unquoted(record, offered.authorization, ctx.nowSecs)
           if (unquoted !== null && (await this.relay.quote(call, true, this.split()))?.covered !== true) throw await this.gasQuote(ctx, record, live, call, unquoted)
           const pay = { to: ctx.asset.address, data: Token.encodeTransfer(offered.authorization, offered.signature) }
           sent = await this.send([Multicall3.aggregate3([...before, call, pay])], true)
