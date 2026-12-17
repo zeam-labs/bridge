@@ -192,6 +192,21 @@ final class ZeamPassChannelStore implements \ZeamPass\Settlement\Store
         return ZeamPassLock::used('serial:' . \ZeamPass\Settlement\ChannelId::key($channelId));
     }
 
+    public function depositBusy($channelId)
+    {
+        return ZeamPassLock::used('deposit:' . \ZeamPass\Settlement\ChannelId::key($channelId));
+    }
+
+    public function depositLock($channelId)
+    {
+        return ZeamPassLock::acquire('deposit:' . \ZeamPass\Settlement\ChannelId::key($channelId), 0);
+    }
+
+    public function depositUnlock($channelId)
+    {
+        ZeamPassLock::release('deposit:' . \ZeamPass\Settlement\ChannelId::key($channelId));
+    }
+
     const TURN_KEPT_MS = 600000;
 
     public function ticket($channelId, $untilMs)

@@ -38,6 +38,11 @@ def divide(a, b):
     return {"quotient": a / b}
 
 
+@agents.tool(price="0.10", description="Divides a by b at $0.10 a call, a price dear enough that ZEAM's fee covers the gas of an MPP charge. Fails when b is 0.", input_schema={"type": "object", "properties": {"a": {"type": "number"}, "b": {"type": "number"}}, "required": ["a", "b"]})
+def divide_exact(a, b):
+    return {"quotient": a / b}
+
+
 if metered:
     @agents.tool(name="ping", free=True, description="Free. Answers pong and the time.")
     def ping(**_):
@@ -52,7 +57,7 @@ if metered:
 
     if setting("BRIDGE_TIME_BLOCK"):
         @agents.tool(name="wait", meter="time", description="Waits ms milliseconds, then answers. Line time.",
-                     input_schema={"type": "object", "properties": {"ms": {"type": "integer", "minimum": 0, "maximum": 9000}}, "required": ["ms"]})
+                     input_schema={"type": "object", "properties": {"ms": {"type": "integer", "minimum": 0, "maximum": 10000}}, "required": ["ms"]})
         def wait(ms):
             time.sleep(ms / 1000)
             return {"waited": ms}

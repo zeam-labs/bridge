@@ -2,8 +2,8 @@
 /**
  * Plugin Name: ZEAM Bridge
  * Plugin URI: https://zeambridge.com
- * Description: Put a gate, a paywall or both in front of your posts for AI agents, on your own site. Agents search and read over MCP and over HTTP; x402 clients pay for every tool, and MPP clients for a tool priced per call whose fee covers the gas of its transfer. No sign-up and no account: install, connect the wallet you are paid to, choose. Your earnings go to your own split, 90.01% to your wallet.
- * Version: 2.1.1
+ * Description: Put a gate, a paywall or both in front of your posts for AI agents, on your own site. Agents search and read over MCP and over HTTP; x402 clients pay for every tool, and MPP clients for a tool priced per call whose fee covers the gas of its transfer. No sign-up and no account: install, connect the wallet you are paid to, choose. Your earnings go to your own split, 98% to your wallet.
+ * Version: 2.2.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Author: ZEAM Labs, LLC
@@ -11,7 +11,7 @@
  * License: GPL-2.0-only
  * License URI: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
  * Text Domain: zeam-pass
- * Update URI: https://zeampass.com/downloads/zeam-pass.json
+ * Update URI: https://zeambridge.com/downloads/zeam-bridge.json
  */
 
 if (!defined('ABSPATH')) {
@@ -29,7 +29,7 @@ const ZEAM_PASS_META_METER = 'zeam-pass/meter';
 const ZEAM_PASS_LINE_OPS = ['open', 'prove', 'on', 'off', 'status', 'close'];
 const ZEAM_PASS_TIME_TOOLS = ['buy_time', 'line'];
 const ZEAM_PASS_BUILTIN_TOOLS = ['search_posts', 'read_post'];
-const ZEAM_PASS_VERSION = '2.1.1';
+const ZEAM_PASS_VERSION = '2.2.0';
 const ZEAM_PASS_MCP_SESSION = '/^mcp\.[A-Za-z0-9_-]{16}$/D';
 const ZEAM_PASS_HANG_UP_TIME = ' A call you hang up on burns until it returns: to stop the burn, send notifications/cancelled over MCP with its requestId and the line.';
 

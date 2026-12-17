@@ -1,10 +1,10 @@
 [project]
 name = "zeambridge"
-version = "2.1.1"
+version = "2.2.0"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{name = "ZEAM Labs, LLC", email = "info@zeamlabs.com"}]
-description = "ZEAM :: Bridge for your own server: a paywall (x402 and MPP; you keep 90.01%), a key gate, or both, for your MCP and HTTP tools. Runs in your process with your keys."
+description = "ZEAM :: Bridge for your own server: a paywall (x402 and MPP; you keep 98%), a key gate, or both, for your MCP and HTTP tools. Runs in your process with your keys."
 readme = "README.md"
 requires-python = ">=3.9"
 keywords = ["x402", "mpp", "mcp", "agents", "paywall", "gate", "batch-settlement", "usdc", "base"]

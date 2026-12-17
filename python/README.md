@@ -1,8 +1,8 @@
 # zeambridge (Python)
 
-ZEAM :: Bridge for your own server. Define your tools once; agents pay per call over MCP and HTTP on your domain, by x402 or MPP.
+ZEAM :: Bridge for your own server. Define your tools once; agents pay per call over MCP and HTTP on your domain, by x402, and by MPP on a tool priced per call whose fee covers the gas of one transfer.
 The Bridge engine runs in your process: keys, channel records, gate usage and settlement stay on your server. ZEAM runs
-the relay (gas for transactions that cover their own gas) and the credit service (gate checks). You keep 90.01% of
+the relay (gas for transactions that cover their own gas) and the credit service (gate checks). You keep 98% of
 every sale, paid to your own split.
 
 No onboarding: no account, no API key, no approval. ZEAM's relay sends the signed transactions and can't redirect them.
@@ -29,7 +29,7 @@ Dependencies: `coincurve` (libsecp256k1, signing) and `pycryptodome` (Keccak, ke
 from fastapi import FastAPI
 from zeam_bridge import Bridge
 
-agents = Bridge(name="acme", payout="0xYourWalletAddress", price="0.01")
+agents = Bridge(name="acme", payout="0xYourWalletAddress", price="0.10")
 
 @agents.tool(
     description="Adds two numbers.",
@@ -58,7 +58,7 @@ from flask import Flask
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
 from zeam_bridge import Bridge
 
-agents = Bridge(name="acme", payout="0xYourWalletAddress", price="0.01")
+agents = Bridge(name="acme", payout="0xYourWalletAddress", price="0.10")
 
 @agents.tool(
     description="Adds two numbers.",
@@ -96,9 +96,8 @@ In `openapi.json` each paid operation carries a `402` response and `x-payment-in
 What an unpaid call is offered: `accepts` lists the x402 `batch-settlement` rows, USDC on Base (`eip155:8453`): the
 EIP-3009 row, the Permit2 row, and the EIP-3009 row again, last and identical, because some x402 indexers keep only
 the last row per scheme and network. For a tool priced per call the 402 also carries an MPP `evm` charge when ZEAM's
-fee on that one call (9.99%; 100% with `payout_is_fee_recipient`) covers the gas of one USDC transfer plus 15%; at
-recent Base gas prices that is a price of about $0.02 or more, so at those prices the example above, at $0.01, is
-offered x402 only. The Python plugin offers no MPP session.
+fee on that one call (2%; 100% with `payout_is_fee_recipient`) covers the gas of one USDC transfer plus 15%; at
+recent Base gas prices that is a price of about $0.10 or more, so the example above, at $0.10, is offered the charge when gas is at or below those prices, and x402 only when it is above. The Python plugin offers no MPP session.
 
 MPP directories and validators look for `GET /openapi.json` at the root of your origin. Bridge mounted at `/agents`
 does not see that path, so add the route in your own app; `agents.discovery(origin, "/agents")` is the same document
@@ -119,7 +118,7 @@ and add the route the same way, with `str(request.base_url)` as the origin:
 from fastapi import FastAPI, Request
 from zeam_bridge import Bridge
 
-agents = Bridge(name="acme", payout="0xYourWalletAddress", price="0.01")
+agents = Bridge(name="acme", payout="0xYourWalletAddress", price="0.10")
 app = FastAPI(openapi_url=None)
 app.mount("/agents", agents.asgi())
 
@@ -149,7 +148,7 @@ before it behind, so pay out first.
 
 Other keyword arguments to `Bridge(...)`:
 
-- `price`: USD per call, up to 6 decimals (`"0.02"`); the default for tools
+- `price`: USD per call, up to 6 decimals (`"0.10"`); the default for tools
   with no price of their own.
 - `prices`: per tool: `{"tool": "0.05"}` or
   `{"tool": {"price": "0.05", "unit": "0.0001"}}`, or a callable
@@ -350,7 +349,7 @@ Claims and payouts take what burned; a refund switches the meter off, returns th
 The buyer posts `{"channelId", "issued", "signature"}`, signed by the channel's payer over
 `ZEAM Pass refund\nchannel: <id>\nissued: <ISO time>` within 5 minutes, plus `channelConfig` for a channel with no
 calls. The balance goes back through the relay. Our relay pays the gas of a refund when our fee on what the buyer spent covers the gas of the deposit, of the refund and of settling any calls not yet settled, and of every further deposit and every earlier refund it paid for on that channel, with a 15% margin; otherwise the buyer pays the refund's gas, with a 15% margin, in USDC, quoted before the buyer signs that payment. Our fee is the channel's spend times the fee address's share of your
-split (9.99%; 100% with `payout_is_fee_recipient`), in whole micro-dollars.
+split (2%; 100% with `payout_is_fee_recipient`), in whole micro-dollars.
 
 - Our fee covers the gas: `"op": "refunded"`, `gasMicroUSD: 0`.
 - Otherwise: 409 `"op": "refund_quote"` (`gas_payment_needed`), an EIP-3009 `TransferWithAuthorization` of the quoted

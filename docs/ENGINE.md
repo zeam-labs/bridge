@@ -11,7 +11,7 @@ structure, names and behavior, and pass the same shared fixtures.
 
 | Piece | PHP reference | Job |
 |---|---|---|
-| Config | `Settlement/Config.php` | name, site, mode (gate/paywall/both), price (micro-USD per call), payout; the split (900100/99900 to the ZEAM fee address; with `payoutIsFeeRecipient`, payout = the fee address: 1000000 to it, fee share 1) and its salt (`keccak256("ZEAM Pass seller <name>")`: the text keeps the plugin's former name, since a new one would move every seller's split); the predicted split receiver; the settle key (receiverAuthorizer); relay, credits and RPC URLs; withdraw delay 86400; USDC on Base |
+| Config | `Settlement/Config.php` | name, site, mode (gate/paywall/both), price (micro-USD per call), payout; the split (980000/20000 to the ZEAM fee address; with `payoutIsFeeRecipient`, payout = the fee address: 1000000 to it, fee share 1) and its salt (`keccak256("ZEAM Pass seller <name>")`: the text keeps the plugin's former name, since a new one would move every seller's split); the predicted split receiver; the settle key (receiverAuthorizer); relay, credits and RPC URLs; withdraw delay 86400; USDC on Base |
 | Store | `Settlement/Store.php`, `Gate/Store.php` | `get`, atomic `update(id, fn)`, `list`; channel records in the SDK's field layout plus `handedOver`, `depositsWePaid`, `refundGasWePaid`, `repairedAt`, `timeOwed` |
 | Server | `Settlement/Server.php`, `Verify.php` | `paymentRequired(resource)`, `verifyAndHold(header, resource)`, `settle(hold)`, `release(hold)` |
 | Claims | `Settlement/Claims.php` | periodic: claim at margin with the payout in one relay request; the claim's gas (base and per voucher) counts with the payout's; a withdrawing channel's claim at its own margin |
@@ -289,12 +289,12 @@ The relay takes no gas payment from a channel whose fees cover the gas. A paid c
 is sent without its payment leg and answered `gasPayment: "not_taken"`; a held one is held and sent the same way. The
 engine puts `gasMicroUSD` in a close's receipt only when the token shows the payment used. A session quote that
 names a channel (`call`, or `{"session", "channel", "cumulativeAmount"}`) carries `covered`, by the fee share of the
-`split` posted with it, or by the least share (`feeSharePpm` 99900) when none is. The engine refuses a `gasPayment`
+`split` posted with it, or by the least share (`feeSharePpm` 20000, the least split the relay serves) when none is. The engine refuses a `gasPayment`
 whose signature is over 4096 bytes before it reads the chain.
 
 Gas already paid for the channel is added to the gas side of both comparisons, by the rule of
 [Refunds](#refunds): every top-up the relay sent (`topUp` gas each) and every exit leg it sent earlier
-(`exitRequest`, `exitWithdraw`). With f the fee address's share of the seller's split (0.0999 for most sellers, 1
+(`exitRequest`, `exitWithdraw`). With f the fee address's share of the seller's split (0.02 for most sellers, 1
 for one whose split pays the fee address everything), a close is free when ⌊(settled + what the close settles) × f⌋
 micro-USD ≥ ⌈(open + close + already paid) gas × 1.15⌉ micro-USD at the gas price read then; a
 `requestCloseWithAuthorization` when ⌊settled × f⌋ ≥ ⌈(open + exitRequest + exitWithdraw + already paid) gas × 1.15⌉;
@@ -370,7 +370,7 @@ or WordPress transients, so it survives a restart; a host that passes no client 
 reports whole units; settle commits min(reserve, units × unit). Every settle states `extra.chargedAmount` and `extra.reservedAmount`.
 Every 402, in all three engines, carries `split: { receiver, split, salt }`, what the relay is sent with each request;
 the Pass service pays a deposit's gas only when the 0xSplits factory's `isDeployed(split, 0x0, salt)` returns `receiver`
-and the split pays the fee address at least 9.99%.
+and the split pays the fee address at least 2%.
 No units reported: released, 500 `tool_failed`. Shared: `wordpress/tests/pricing/fixtures.json`.
 
 Time (`time: {usd, ms, idleMs}`: that many dollars buys that many milliseconds, reduced to the rate `rateMicro` per `rateMs`; `maxMs` only if the seller limits one purchase; paywall or both): a clock per channel in `meter/clocks/<channelId>`
@@ -432,7 +432,7 @@ none of these change.
 Our relay pays the gas of a refund when our fee on what the buyer spent covers the gas of the deposit, of the refund and of settling any calls not yet settled, and of every further deposit and every earlier refund it paid for on that channel, with a 15% margin; otherwise the buyer pays the refund's gas, with a 15% margin, in USDC, quoted before the buyer signs that payment.
 
 - Proof: payer-signed; always sent through the relay.
-- In numbers, free when ⌊(on-chain claimed + bundled claim) × 0.0999⌋ micro-USD ≥ ⌈(deposit + refund + riding claim) gas ×
+- In numbers, free when ⌊(on-chain claimed + bundled claim) × 0.02⌋ micro-USD ≥ ⌈(deposit + refund + riding claim) gas ×
   1.15⌉ micro-USD, both at the gas price read for the refund. The relay applies the same comparison.
 - Gas already paid for the channel is added to that gas, inside the × 1.15: the larger of the record's
   (`depositsWePaid` − 1) × deposit + `refundGasWePaid` and the `gasUnits` the relay answers at `GET /paid?channel=<id>`,
@@ -493,10 +493,10 @@ Our relay pays the gas of a refund when our fee on what the buyer spent covers t
 
 | Name | Value |
 |---|---|
-| Fee share | 0.0999 (the seller keeps 90.01%); 1 with `payoutIsFeeRecipient` |
-| Relay rule | sends only for an owner-less split paying the ZEAM fee address ≥ 99900 of 1000000, no distribution incentive; break-even at that split's fee share |
-| Split | 900100 seller / 99900 ZEAM |
-| Deposit floor | max(price, ceil(gas(145,000) × 1.25 / 0.0999), ceil(the gas of a paid refund × 1.25)), from `eth_gasPrice` and the relay's `/health` `wethUSD`; it never falls as the price rises |
+| Fee share | 0.02 (the seller keeps 98%); 1 with `payoutIsFeeRecipient` |
+| Relay rule | sends only for an owner-less split paying the ZEAM fee address ≥ 20000 of 1000000 (so a seller on 2.1.1, whose split pays 99900, is still served), no distribution incentive; break-even at that split's fee share |
+| Split | 980000 seller / 20000 ZEAM |
+| Deposit floor | max(price, ceil(gas(145,000) × 1.25 / 0.02), ceil(the gas of a paid refund × 1.25)), from `eth_gasPrice` and the relay's `/health` `wethUSD`; it never falls as the price rises |
 | Gas estimates | deposit 145k; claim 35k + 45k per voucher; payout 210k per asset (settle 60k, distribute 90k, withdraw 60k) + 280k when the split is created; refund 118k (the row below; 97k as the refund leg of a paid refund, `paidRefundLeg`); a claim riding a refund 37k (37.7k in a paid refund); Multicall3 wrapping + `transferWithAuthorization` of a gas payment 58.6k; L1 data fee of a paid refund, in gas at the measured gas price, 13.8k, + 4.2k with a riding claim. The refund-payment units apply only when the relay's `/quote` does not answer |
 | Refund gas, measured | calibrated 2026-09-29 from the receipts of the relay's 35 paid refunds (`0xB3ED726D24AF7C3ffbf04219A78506170155641b` to Multicall3, Base blocks 51915440 to 51949669; `seller/test/fixtures/paid-refunds-2026-09-29.json`). Refund + payment, 25 sends of 1,252 bytes: 155,101–156,013 gas (median 155,625). With a riding claim, 10 sends of 2,212 bytes: 193,256–194,092 (median 193,332). `eth_estimateGas` of the refund leg alone at each parent block: medians 96,187 and 133,294; a payment adds 59,430 and 60,035. The refund leg's gasUsed by `eth_simulateV1` (71 paid refunds to block 51957700, 3 of them whole-balance refunds from the audit of 2026-09-29, where `eth_estimateGas` reads 100,136 for a leg that uses 94,690): a payment adds 60,367–60,411 (60,391) alone and 61,111–61,155 (61,135) with a claim, the relay's `paymentOverUsed` defaults; its POSTed quotes come to 1.15–1.18 × the send cost on all 38 fixture receipts. L1 data fee: 8% of the cost (medians 13,830 and 18,059 gas at each send's gas price). The relay keeps its own medians from its receipts; engines and relay keep the calibration as `GAS_MEASURED` beside `GAS` |
 | Refund gas, a payer holding nothing | gas 118k (`refund` in every engine's gas table and the relay's), measured on a Base fork on 2026-10-22 (`REFUND_GAS_MEASURED` in the relay): a `refundWithSignature` to a payer that deposited all it held writes the payer's USDC balance slot from zero and needs 117,421 gas (`eth_estimateGas`), using 111,802; after a claim it needs 113,529 and uses 112,710, and with a riding claim 151,022 and 150,085. To a payer that still holds USDC it needs 99,774 and uses 94,702 (after a claim 95,882 and 95,610; with a riding claim 133,071 and 132,961). The refund is priced for the payer holding nothing, and the relay sends a free refund with 118,000 × 1.15 = 135,700 gas (97k sent 111,550, so such a refund reverted in the relay's dry run and was not sent free). The relay's break-even and every engine's refund cover count ceil((145,000 + 118,000 + 37,000 per riding claim + the gas ZEAM already paid on the channel) × 1.15). A paid refund keeps its own calibration, `paidRefundLeg` 97,000, from the relay's real paid refunds (the row above), so its table quote stays 1.10–1.25 × what those sends cost. On the same fork a paid refund (refund, then the payer's gas payment, in one Multicall3) to a payer holding nothing needs 173,571 (`eth_estimateGas`), and 211,216 with a riding claim, against 156,447 and 194,104 for a payer that still holds USDC; the relay prices each paid refund it sends by `eth_estimateGas` of the whole transaction and sends it with a gas limit that counts the refund at 118,000 and the payment at 58,600, × 1.15. A seller's first claim riding a refund also writes the seller's claimed total from zero (168,098 `eth_estimateGas`, over the 155,000 a refund and its riding claim are priced at); the relay sends a riding claim inside the claim's own gas (35k + 45k per voucher) as well, so it is sent |

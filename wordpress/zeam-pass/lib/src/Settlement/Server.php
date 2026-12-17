@@ -885,7 +885,7 @@ final class Server
                     ? (string) $snapshot['chargedCumulativeAmount']
                     : self::inferCharged($raw['voucher']['maxClaimableAmount'], $req['amount']);
                 $expected = Big::add(Big::init($charged, 10), Verify::uint($req['amount']));
-                if (Channels::pendingLive($snapshot, $now)) {
+                if ($this->channels->depositActive($cid) || Channels::pendingLive($snapshot, $now)) {
                     return Verify::invalid(Reason::CHANNEL_BUSY);
                 }
                 if (Big::cmp(Verify::uint($raw['voucher']['maxClaimableAmount']), $expected) !== 0) {
@@ -902,7 +902,15 @@ final class Server
                 return Verify::invalid(Reason::VERIFICATION_STATE_UNAVAILABLE);
             }
         }
-        $result = $local !== null ? $local : $this->verify->facilitator($payload, $req);
+        if ($local !== null) {
+            $result = $local;
+        } elseif (Verify::isDepositPayload($raw) && isset($ctx['channelId'])) {
+            $result = $this->channels->checkingDeposit($ctx['channelId'], function () use ($payload, $req) {
+                return $this->verify->facilitator($payload, $req);
+            });
+        } else {
+            $result = $this->verify->facilitator($payload, $req);
+        }
         if (!$result['isValid'] || empty($result['payer'])) {
             return $result;
         }

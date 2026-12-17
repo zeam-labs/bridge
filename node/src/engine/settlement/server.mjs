@@ -674,7 +674,7 @@ export class Server {
         seen = snapshot
         const charged = snapshot !== null && snapshot.chargedCumulativeAmount !== undefined && snapshot.chargedCumulativeAmount !== null ? String(snapshot.chargedCumulativeAmount) : Server.inferCharged(raw.voucher.maxClaimableAmount, req.amount)
         const expected = BigInt(charged) + Verify.uint(req.amount)
-        if (Channels.pendingLive(snapshot, now)) return Verify.invalid(R.CHANNEL_BUSY)
+        if (this.channels.depositActive(cid) || Channels.pendingLive(snapshot, now)) return Verify.invalid(R.CHANNEL_BUSY)
         if (Verify.uint(raw.voucher.maxClaimableAmount) !== expected) {
           ctx.snapshot = snapshot !== null ? snapshot : Server.provisional(raw, charged, now)
           return Verify.invalid(MISMATCH)
@@ -687,7 +687,7 @@ export class Server {
         return Verify.invalid(R.VERIFICATION_STATE_UNAVAILABLE)
       }
     }
-    const result = local !== null ? local : await verify.facilitator(payload, req)
+    const result = local !== null ? local : Verify.isDepositPayload(raw) && ctx.channelId !== undefined ? await this.channels.checkingDeposit(ctx.channelId, () => verify.facilitator(payload, req)) : await verify.facilitator(payload, req)
     if (!result.isValid || !result.payer) return result
     if (ctx.pendingId === undefined) return Verify.invalid(R.VERIFICATION_STATE_UNAVAILABLE)
     const ex = result.extra ?? {}

@@ -18,7 +18,7 @@ final class Config
     const WITHDRAW_DELAY = 86400;
     const MAX_TIMEOUT_SECONDS = 240;
     const DRAIN_WAIT_MS = 2000;
-    const FEE_SHARE = 0.0999;
+    const FEE_SHARE = 0.02;
     const GAS = [
         'deposit' => 145000,
         'claimBase' => 35000,

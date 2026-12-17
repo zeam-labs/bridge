@@ -11,6 +11,21 @@ export class Channels {
     this.store = store
     this.chain = chain
     this.escrows = escrows
+    this.depositing = new Set()
+  }
+
+  depositActive(channelId) {
+    return this.depositing.has(String(channelId).toLowerCase())
+  }
+
+  async checkingDeposit(channelId, fn) {
+    const id = String(channelId).toLowerCase()
+    this.depositing.add(id)
+    try {
+      return await fn()
+    } finally {
+      this.depositing.delete(id)
+    }
   }
 
   static refundingWaitMs(c, now) {

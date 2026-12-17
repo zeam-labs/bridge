@@ -24,7 +24,7 @@ To pay and to get money back, the agent needs ETH on Base only where it sends a 
 
 Hold USDC on Base. No approval.
 
-The Pass client pays from a key in your environment. It needs Node.js 20 or later. Set `PASS_MCP_URL` to the seller; without it the client
+The Pass client pays from a key in your environment. Use ZEAM :: Pass 4.0.0 or later. It needs Node.js 20 or later. Set `PASS_MCP_URL` to the seller; without it the client
 calls its default, ZEAM Prism (`https://mcp.zeamprism.com/mcp`).
 
     export PASS_PRIVATE_KEY=0x…
@@ -132,7 +132,7 @@ A seller that sells time lists `buy_time` and `line`, tags each time tool
    refuses more with 400 `invalid_arguments`; most set none.
 2. **Open a line.** `POST <base>/line` `{"op":"open","channelId":"0x…"}` answers `{nonce, sign}`. Sign `sign` (EIP-191)
    with the channel's payer key (or `payerAuthorizer`), then `POST` `{"op":"prove","channelId":"0x…","nonce":"…","signature":"0x…"}`:
-   the answer carries `credential` and `metering`. A nonce is one attempt, valid 300 s. MCP: the free `line` tool, same arguments.
+   the answer carries `credential` and `metering`. A nonce is one attempt, valid 300 s, and only the 8 newest per channel are live; an older one answers `no_challenge`. MCP: the free `line` tool, same arguments.
    A line opened on a channel with no other line open switches the channel's meter on. A line opened while another
    line is open on the channel leaves the meter as it is: if an agent switched it off, `metering` is `false` and calls
    answer 402 `meter_off` until someone sends `{"op":"on"}`.
@@ -283,7 +283,7 @@ const r = await pay('https://seller.example/agents/v1/search', { method: 'POST',
 r.headers.get('x-pass-granted-by')
 ```
 
-The Pass client sends `PASS_GRANT` as `x-grant` on every request to the seller's own origin, over MCP and HTTP. Use the Pass client
+The Pass client sends `PASS_GRANT` as `x-grant` on every request to the seller's own origin, over MCP and HTTP. Use ZEAM :: Pass (`@zeampass/client`)
 4.0.0 or later: earlier versions, formerly `@zeam-labs/x402-mcp-bridge`, read `X402_…` settings.
 
 ## 4. Errors
@@ -327,7 +327,7 @@ when it was sent, or `op: "refund_signed"` for `selfSend` (section 5).
 | `bad_payment_header` | 400 | the payment does not decode, or its `voucher.maxClaimableAmount` is not an unsigned integer | send base64 of the PaymentPayload JSON (MCP: the object), the amount as a base-10 or 0x string or a whole JSON number up to 9007199254740991 |
 | `bad_payment_type` | 400 | the payment is neither a voucher nor a deposit | pay with a voucher or a deposit |
 | `no_matching_requirement` | 402 | the payment matches no row of this call's `accepts`. This is checked before the channel's balance and before the deposit floor, so a deposit signed on a dearer row gets this answer whatever its size, and not `channel_funded` or `funding_requires_open_fee`. A row is its price, asset, `payTo` and terms and names no tool, so a payment signed from another tool's row is refused only when that row differs | sign a row of this call's 402 |
-| an x402 code, with `code: "payment_invalid"` | 402 | the payment did not verify (signature, channel, balance or cumulative amount); `error` names the kind and `reason`, when it differs, the cause: a voucher over the channel's balance answers `error` …`cumulative_amount_mismatch` with `reason` …`cumulative_exceeds_balance` when it is for the cumulative amount this call expects (the channel's `chargedCumulativeAmount` plus the price). A voucher for any other amount, however far over the balance, answers `error` and `reason` …`cumulative_amount_mismatch`: that is checked first | re-sign from the returned `accepts`, which carry the channel's current state; when `reason` says the balance is exceeded, deposit more first |
+| an x402 code, with `code: "payment_invalid"` | 402 | the payment did not verify (signature, channel, balance or cumulative amount); `error` names the kind and `reason`, when it differs, the cause: a voucher over the channel's balance answers `error` …`cumulative_amount_mismatch` with `reason` …`cumulative_exceeds_balance` when it is for the cumulative amount this call expects (the channel's `chargedCumulativeAmount` plus the price). A voucher for any other amount, however far over the balance, answers `error` and `reason` …`cumulative_amount_mismatch`: that is checked first | re-sign from the returned `accepts`, which carry the channel's current state; when `reason` says the balance is exceeded, deposit more first; when `reason` is `invalid_batch_settlement_evm_rpc_read_failed`, the seller could not read the chain to check the payment: nothing is charged, send the same payment again |
 | `price_changed` | 402 | a deposit made on a row that is for less than this call's price by 2 micro-USD or more, such as a cheaper tool's row. Any other payment for less, a deposit on a row exactly 1 micro-USD under among them, answers `no_matching_requirement` or `payment_invalid` | pay the `accepts` quote |
 | `funding_requires_open_fee` | 402 | the deposit is signed on a row of this call's `accepts` and is under the floor, or gas rose past the floor the 402 stated before the deposit was sent; nothing charged | deposit at least `neededMicroUSD` |
 | `channel_leaving` | 402; 409 on the line route | the channel is withdrawing | open a new channel |
@@ -372,7 +372,7 @@ method, `-32602` bad `params`, `-32603` the server failed.
 ## 5. Refunds
 
 **With the Pass client, at any ZEAM :: Bridge seller:** run it once with `--refund`, with the same `PASS_PRIVATE_KEY`,
-`PASS_SALT` and `PASS_STATE_DIR` it paid with, and `PASS_MCP_URL` set to that seller. It needs Node.js 20 or later:
+`PASS_SALT` and `PASS_STATE_DIR` it paid with, and `PASS_MCP_URL` set to that seller. Use ZEAM :: Pass 4.0.0 or later; it needs Node.js 20 or later:
 
     export PASS_PRIVATE_KEY=0x…
     PASS_MCP_URL=https://seller.example/agents/mcp npx -y @zeampass/client --refund
@@ -400,14 +400,13 @@ channel, is 400 `channel_config_mismatch` with `mismatch`; nothing is sent.
 A channel with an open line: a refund request whose proof verifies switches the line's meter off, so the time left
 holds still while the amount is worked out. Until the request is answered, `{"op":"on"}` answers 402 `refund_pending`
 and changes nothing, a call on the line answers `meter_off`, and a paid call on the channel waits for the answer for
-up to a few seconds. The meter stays off whatever the answer is, a gas quote included: once it is answered,
+up to a few seconds, and longer under heavy load; a call still waiting then is answered 402 `refund_settling`, nothing charged. The meter stays off whatever the answer is, a gas quote included: once it is answered,
 `POST <base>/line {"op":"on","credential":"<yours>"}` rides the line again. A refund that is sent closes the line.
 A request refused before the amount is worked out leaves the meter as it was: `nothing_to_return` on a
 channel that holds nothing.
 
-**The rule.** Our relay pays the gas of a refund when our fee on what the buyer spent covers the gas of the deposit, of the refund and of settling any calls not yet settled, and of every further deposit and every earlier refund it paid for on that channel, with a 15% margin; otherwise the buyer pays the refund's gas, with a 15% margin, in USDC, quoted before the buyer signs that payment. Our fee is the channel's spend times the fee address's share of the seller's split:
-9.99% for most sellers, who keep 90.01%; 100% for one whose split pays the fee address everything, like Prism; the
-402's `refund` names it. In the answers, `feeMicroUSD` is that fee and `coverMicroUSD` that gas with its 15% margin, at the current gas and ETH price. The figure in the
+**The rule.** Our relay pays the gas of a refund when our fee on what the buyer spent covers the gas of the deposit, of the refund and of settling any calls not yet settled, and of every further deposit and every earlier refund it paid for on that channel, with a 15% margin; otherwise the buyer pays the refund's gas, with a 15% margin, in USDC, quoted before the buyer signs that payment. Our fee is 2% of the channel's spend at a service running ZEAM :: Bridge; the seller keeps 98%. Where ZEAM is itself the seller, as ZEAM :: Prism is of its own tools, the spend is ZEAM's sale price and counts in full; that is a sale, not a second fee rate. The
+402's `refund` names the share. In the answers, `feeMicroUSD` is that fee and `coverMicroUSD` that gas with its 15% margin, at the current gas and ETH price. The figure in the
 402's `refund` line and `coverMicroUSD` already have the 15% in them; do not add it again. `feeMicroUSD`
 rounds down, `coverMicroUSD` rounds up; free when `feeMicroUSD >= coverMicroUSD`. The seller, the relay and the 402
 apply the same comparison. An unsettled call rides the refund as a claim and adds its gas to both.
@@ -437,7 +436,7 @@ apply the same comparison. An unsettled call rides the refund as a claim and add
   `cast send 0x4020074e9dF2ce1deE5A9C1b5c3f541D02a10003 "initiateWithdraw((address,address,address,address,address,uint40,bytes32),uint128)" "(<payer>,<payerAuthorizer>,<receiver>,<receiverAuthorizer>,<token>,<withdrawDelay>,<salt>)" <amount>`,
   then the same with `"finalizeWithdraw((address,address,address,address,address,uint40,bytes32))"` and the config alone.
 
-While a refund is settling on a channel, a paid call, a line's `{"op":"on"}` and a call on the line each get 402 `refund_settling` with `retry_after_seconds`; nothing is charged. Retry after it. On a WordPress seller every request waits for a free PHP worker, so a paid call sent during a burst of refund requests is answered only after the burst; if the refund was sent by then, the paid call is answered as the channel then stands: 402 `payment_invalid` with the channel's state after the refund (`channelState`), nothing charged. Deposit again to call on.
+While a refund is settling on a channel, a paid call, a line's `{"op":"on"}` and a call on the line each get 402 `refund_settling` with `retry_after_seconds`; nothing is charged. Retry after it. On a WordPress seller every request waits for a free PHP worker, so a paid call sent during a burst of refund requests is answered as soon as a worker takes it, not after the burst; if the refund was sent by then, the paid call is answered as the channel then stands: 402 `payment_invalid` with the channel's state after the refund (`channelState`), nothing charged. Deposit again to call on.
 
 **Turns.** Every answer the refund route gives for a channel carries its `turn`, in the body and in a `Zeam-Refund-Turn`
 header: the place the seller gave the request on that channel when it reached the seller, before anything in it was
@@ -595,7 +594,7 @@ no secret that derives one.
 
 ## 7. Pay with an MPP client
 
-A 402 from a ZEAM :: Bridge seller for a tool priced per call also carries a `WWW-Authenticate: Payment` challenge of intent `charge` when the fee address's share of that one call (9.99% for most sellers; 100% for one whose split pays the fee address everything) covers the gas of one USDC transfer plus 15%.
+A 402 from a ZEAM :: Bridge seller for a tool priced per call also carries a `WWW-Authenticate: Payment` challenge of intent `charge` when the fee address's share of that one call (2% at a service running ZEAM :: Bridge; ZEAM's own sales, such as ZEAM :: Prism's tools, pay the fee address the whole price, a sale and not a fee rate) covers the gas of one USDC transfer plus 15%.
 The seller judges that at each 402, on Base's gas price read at most 5 s before, or, while its node does not answer, on the last gas price it read, for up to 60 s after that read: a tool priced near that line can carry a charge in one answer and not in the next, and a 402 for which the seller has no gas price under 60 s old carries none. Call again for a fresh 402.
 ZEAM Prism offers no charge: it takes x402 and an MPP session (Sessions, below).
 A price under that carries no charge challenge, whatever the split. A seller that offers sessions carries a challenge of intent `session` at any price per call (Sessions, below). The 402 says which challenges a call carries.
@@ -639,7 +638,7 @@ The charge: method `evm`, intent `charge`, USDC on Base (chain 8453), credential
   `capabilities.experimental.payment`, an object such as `{"methods": {"evm": {"intents": ["charge"]}}}`, at
   `initialize`, and send the `Mcp-Session-Id` header that answer carries on every later request; on MCP revision
   `2026-07-28` (the Node engine), which has no handshake, declare it in each request's
-  `_meta["io.modelcontextprotocol/clientCapabilities"]`. The `initialize` answer names in
+  `_meta["io.modelcontextprotocol/clientCapabilities"]`, beside `_meta["io.modelcontextprotocol/protocolVersion"]` set to `"2026-07-28"`, and send the header `Mcp-Method` (the JSON-RPC method, `tools/call` for a call) and, on a call, `Mcp-Name` (the tool's name); a request without the `protocolVersion` key is answered `-32602`, and one without a header `-32020`, before payment is looked at. The `initialize` answer names in
   `capabilities.experimental.payment.methods.evm.intents` the intents the seller's 402s carry (`charge`, `session`),
   and has no payment capability where they carry neither. An unpaid call is then JSON-RPC error `-32042` with the same
   challenges in `error.data.challenges`; a refused credential is error `-32043` with the problem in
@@ -654,7 +653,7 @@ The charge: method `evm`, intent `charge`, USDC on Base (chain 8453), credential
   and none when the 402 offers none. Like a session refusal, it never carries the x402 terms' `deposit` sentence, in
   its body or its `PAYMENT-REQUIRED`. A charge credential whose `x-grant` is refused is not a refused credential in this
   sense: it is answered 402 `bad_grant` as any per-call payment with a bad grant is (section 4), with the x402 terms,
-  their `deposit` sentence and a fresh challenge, and no problem `type`. Over MCP, which has no headers, its `structuredContent` is its body with the terms
+  their `deposit` sentence and a fresh challenge, and no problem `type`. A session voucher or top-up for a channel the seller has never seen is answered 410 `channel-not-found` whatever its `x-grant`, good or bad; only a session open is answered `bad_grant`. Over MCP, which has no headers, its `structuredContent` is its body with the terms
   its `PAYMENT-REQUIRED` carries (`x402Version`, `resource` and the rest), as every 402 over MCP is: what it carries over
   HTTP, in one object. Only `detail` (the check the credential failed, which depends on how it was sent) and `resource`
   (the address asked) differ. A tool priced by use, a purchase of line time and a gate do not read an MPP
@@ -823,7 +822,7 @@ the session draft's `invalid-signature`, `signer-mismatch`, `amount-exceeds-depo
 `challenge-not-found` and `insufficient-balance` (402), `channel-not-found` and `channel-finalized` (410) and
 `transaction-reverted` (409); and `malformed-credential`, `invalid-challenge` and `verification-failed` (402;
 `verification-failed`: the relay declined, a call is in flight, or a transaction has no receipt yet).
-A session refusal carries `deposit` only where its problem names one, in base units and the same over HTTP and MCP, and never the x402 terms' `deposit` sentence; nor does a `bad_grant` answered to a session credential, body or `PAYMENT-REQUIRED`; a `bad_grant` answered to a charge credential carries the x402 terms with their `deposit` sentence, as every `bad_grant` on a per-call payment does.
+A session refusal carries `deposit` only where its problem names one, in base units and the same over HTTP and MCP, and never the x402 terms' `deposit` sentence; nor does a `bad_grant` answered to a session credential, body or `PAYMENT-REQUIRED`; a `bad_grant` answered to a charge credential carries the x402 terms with their `deposit` sentence, as every `bad_grant` on a per-call payment does. A voucher or top-up for a channel the seller has never seen is answered 410 `channel-not-found` whatever its `x-grant`, good or bad, not `bad_grant`; only a session open is answered `bad_grant`.
 A `verification-failed` with `code: "sent_not_shown"` means your open, top-up or close was sent and the seller's node
 does not show it yet: send the same credential again after `retry_after_seconds`; it is taken once.
 

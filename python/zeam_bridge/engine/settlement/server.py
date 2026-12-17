@@ -709,7 +709,7 @@ class Server:
                 else:
                     charged = Server._infer_charged(raw["voucher"]["maxClaimableAmount"], req["amount"])
                 expected = int(charged) + Verify.uint(req["amount"])
-                if Channels.pending_live(snapshot, now):
+                if self.channels.deposit_active(cid) or Channels.pending_live(snapshot, now):
                     return Verify.invalid(Reason.CHANNEL_BUSY)
                 if Verify.uint(raw["voucher"]["maxClaimableAmount"]) != expected:
                     ctx["snapshot"] = snapshot if snapshot is not None else Server._provisional(raw, charged, now)
@@ -721,7 +721,12 @@ class Server:
                     local = self.verify.local(raw, req, snapshot, now)
             except Exception:
                 return Verify.invalid(Reason.VERIFICATION_STATE_UNAVAILABLE)
-        result = local if local is not None else self.verify.facilitator(payload, req)
+        if local is not None:
+            result = local
+        elif Verify.is_deposit_payload(raw) and "channelId" in ctx:
+            result = self.channels.checking_deposit(ctx["channelId"], lambda: self.verify.facilitator(payload, req))
+        else:
+            result = self.verify.facilitator(payload, req)
         if not result["isValid"] or php_empty(result.get("payer")):
             return result
         if "pendingId" not in ctx:

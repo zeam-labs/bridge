@@ -8,7 +8,7 @@ final class Splits
     const WAREHOUSE = '0x8fb66F38cF86A3d5e8768f8F1754A24A6c661Fb8';
     const SPLIT_WALLET_IMPLEMENTATION = '0x98254AeDb6B2c30b70483064367f0BA24ca86244';
     const TOTAL = 1000000;
-    const FEE_PPM = 99900;
+    const FEE_PPM = 20000;
     const REALM = 'ZEAM Pass';
 
     const SPLIT = '(address[],uint256[],uint256,uint16)';

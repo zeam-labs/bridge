@@ -39,6 +39,14 @@ agents.tool({
     return { quotient: a / b }
   },
 })
+agents.tool({
+  name: 'divide_exact', price: '0.10', description: 'Divides a by b at $0.10 a call, a price dear enough that ZEAM\'s fee covers the gas of an MPP charge. Fails when b is 0.',
+  inputSchema: { type: 'object', properties: { a: { type: 'number' }, b: { type: 'number' } }, required: ['a', 'b'] },
+  run: async ({ a, b }) => {
+    if (b === 0) throw new Error('b is 0')
+    return { quotient: a / b }
+  },
+})
 if (metered) {
   agents.tool({ name: 'ping', free: true, description: 'Free. Answers pong and the time.', run: async () => ({ pong: true, at: new Date().toISOString() }) })
   agents.tool({
@@ -49,7 +57,7 @@ if (metered) {
   if (setting('BRIDGE_TIME_BLOCK')) {
     agents.tool({
       name: 'wait', meter: 'time', description: 'Waits ms milliseconds, then answers. Line time.',
-      inputSchema: { type: 'object', properties: { ms: { type: 'integer', minimum: 0, maximum: 9000 } }, required: ['ms'] },
+      inputSchema: { type: 'object', properties: { ms: { type: 'integer', minimum: 0, maximum: 10000 } }, required: ['ms'] },
       run: ({ ms }, { signal } = {}) => new Promise((ok, no) => {
         const t = setTimeout(() => ok({ waited: ms }), ms)
         signal?.addEventListener('abort', () => { clearTimeout(t); no(signal.reason) })

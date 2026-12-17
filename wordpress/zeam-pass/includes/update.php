@@ -4,8 +4,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-const ZEAM_PASS_UPDATE_MANIFEST = 'https://zeampass.com/downloads/zeam-pass.json';
-const ZEAM_PASS_UPDATE_DOWNLOADS = 'https://zeampass.com/downloads/';
+const ZEAM_PASS_UPDATE_MANIFEST = 'https://zeambridge.com/downloads/zeam-bridge.json';
+const ZEAM_PASS_UPDATE_DOWNLOADS = 'https://zeambridge.com/downloads/';
 const ZEAM_PASS_UPDATE_PUBLIC_KEY = '1rw+C5T3dot/Wk1WAxdlEu6PoQfMxLRMQY8nMZkabBo=';
 const ZEAM_PASS_UPDATE_CACHE = 'zeam_pass_update_manifest';
 const ZEAM_PASS_UPDATE_TTL = 43200;
@@ -66,7 +66,7 @@ function zeam_pass_update_valid($manifest, $public_key = ZEAM_PASS_UPDATE_PUBLIC
     if (!is_string($version) || !preg_match('/^\d+\.\d+\.\d+$/D', $version)) {
         return null;
     }
-    if (($manifest['slug'] ?? null) !== ZEAM_PASS_UPDATE_SLUG || ($manifest['package'] ?? null) !== ZEAM_PASS_UPDATE_DOWNLOADS . 'zeam-pass-' . $version . '.zip') {
+    if (($manifest['slug'] ?? null) !== ZEAM_PASS_UPDATE_SLUG || ($manifest['package'] ?? null) !== ZEAM_PASS_UPDATE_DOWNLOADS . 'zeam-bridge-' . $version . '.zip') {
         return null;
     }
     if (!is_string($manifest['sha256'] ?? null) || !preg_match('/^[0-9a-f]{64}$/D', $manifest['sha256'])) {
@@ -186,6 +186,6 @@ function zeam_pass_update_request_args($args, $url)
 }
 
 add_filter('http_request_args', 'zeam_pass_update_request_args', 10, 2);
-add_filter('update_plugins_zeampass.com', 'zeam_pass_update_offer', 10, 3);
+add_filter('update_plugins_zeambridge.com', 'zeam_pass_update_offer', 10, 3);
 add_filter('plugins_api', 'zeam_pass_update_details', 10, 3);
 add_filter('upgrader_pre_download', 'zeam_pass_update_download', 999, 4);

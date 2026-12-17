@@ -21,7 +21,7 @@ export class Config {
   static WITHDRAW_DELAY = 86400
   static MAX_TIMEOUT_SECONDS = 240
   static DRAIN_WAIT_MS = 2000
-  static FEE_SHARE = 0.0999
+  static FEE_SHARE = 0.02
   static GAS = GAS
   static GAS_MEASURED = GAS_MEASURED
 

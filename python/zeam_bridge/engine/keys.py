@@ -101,6 +101,8 @@ class KeyFile:
         return key
 
     def state(self, slot):
+        if slot in self._open:
+            return "ok"
         record = self._all().get(slot)
         if not isinstance(record, dict) or ("key" not in record and "sealed" not in record):
             return "missing"

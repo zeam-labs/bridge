@@ -1,9 +1,9 @@
 # @zeambridge/bridge
 
-ZEAM :: Bridge for your own server. Define your tools once; agents pay per call over MCP and HTTP on your domain, by x402 or MPP.
+ZEAM :: Bridge for your own server. Define your tools once; agents pay per call over MCP and HTTP on your domain, by x402, and by MPP on a tool priced per call whose fee covers the gas of one transfer.
 The Bridge engine runs in your process. Your settle key, channel records and settlement stay on your server. You keep
-90.01% of every sale, paid to your wallet through a split contract with no owner. ZEAM's relay sends the transactions your Bridge signs and
-pays their gas when the transaction covers its gas at the 9.99% fee.
+98% of every sale, paid to your wallet through a split contract with no owner. ZEAM's relay sends the transactions your Bridge signs and
+pays their gas when the transaction covers its gas at the 2% fee.
 
 No onboarding: no account, no API key, no approval. ZEAM's relay sends the signed transactions and can't redirect them.
 The one thing you bring is a wallet address on Base that you control. Base mainnet is the only network: there is no
@@ -29,7 +29,7 @@ import { bridge } from '@zeambridge/bridge'
 const agents = bridge({
   name: 'acme',
   mode: 'paywall',
-  price: '0.02',
+  price: '0.10',
   payout: '0xYourWalletAddress',
 })
 agents.tool({
@@ -73,7 +73,7 @@ behind a proxy, set `site` to your public origin.
 `examples/server.mjs` is a whole server on `node:http`. After `npm install` it is inside the package (in a checkout
 of the source it is `node/examples/server.mjs`):
 
-    BRIDGE_NAME=acme BRIDGE_PAYOUT=0xYourWalletAddress BRIDGE_PRICE=0.02 \
+    BRIDGE_NAME=acme BRIDGE_PAYOUT=0xYourWalletAddress BRIDGE_PRICE=0.10 \
       node node_modules/@zeambridge/bridge/examples/server.mjs
 
 It prints `acme on 18620`, the port it listens on; `PORT` sets another.
@@ -91,7 +91,7 @@ With no `name`, `bridge()` reads ./bridge.json, or ./pass.json where there is no
 {
   "name": "acme",
   "mode": "paywall",
-  "price": "0.02",
+  "price": "0.10",
   "payout": "0xYourWallet"
 }
 ```
@@ -122,8 +122,8 @@ Routes:
 What an unpaid call is offered: `accepts` lists the x402 `batch-settlement` rows, USDC on Base (`eip155:8453`): the
 EIP-3009 row, the Permit2 row, and the EIP-3009 row again, last and identical, because some x402 indexers keep only
 the last row per scheme and network. For a tool priced per call the 402 also carries an MPP `evm` charge when ZEAM's
-fee on that one call (9.99%; 100% with `payoutIsFeeRecipient`) covers the gas of one USDC transfer plus 15%; at recent
-Base gas prices that is a price of about $0.02 or more. Below it the 402 offers x402, and an MPP session where you
+fee on that one call (2%; 100% with `payoutIsFeeRecipient`) covers the gas of one USDC transfer plus 15%; at recent
+Base gas prices that is a price of about $0.10 or more. Below it the 402 offers x402, and an MPP session where you
 have turned `sessions` on.
 `agents.offers()` returns what a tool is offered now (see Your terms, read back).
 
@@ -138,7 +138,7 @@ The agent side: https://zeampass.com/docs/agents
 - `payout`: the wallet address earnings go to; a gate's zero-value proofs name
   it, and nothing is paid to it.
 - `mode` (default `paywall`): `paywall`, `gate` or `both`.
-- `price`: USD per call, up to 6 decimals (`"0.02"`); the price of a tool with
+- `price`: USD per call, up to 6 decimals (`"0.10"`); the price of a tool with
   none of its own; required for `paywall` and `both` unless `prices` is set.
 - `prices` (default none): per tool:
   `{ report: '0.05', words: { price: '0.05', unit: '0.0001' } }`, or
@@ -212,7 +212,7 @@ The agent side: https://zeampass.com/docs/agents
   carries the query string, so a `?line=<credential>` does not reach your log. A tool of yours that throws is not
   this: it answers `tool_failed` with the message it threw. The built-in `line` and `buy_time` are the plugin's: one
   that fails inside is told to `onError` and answered `internal error`, over HTTP and MCP, and nothing is charged
-  per call.
+  per call; on a line a call uses the time it runs, whether or not it succeeds.
 
 Settings from the environment are `BRIDGE_…`; the `PASS_…` name of each still works and is read second.
 `setting('BRIDGE_NAME')` (package export) reads one that way.
@@ -364,7 +364,7 @@ answer they go into.
    Node engine's). Bad arguments: HTTP 400 (MCP: an
    `isError` result); nothing held, nothing charged, no chain read. An unpaid call to a paid tool with no arguments
    (no body, `{}`) gets the 402 of step 2.
-2. **paywall:** no payment answers 402 with the x402 `batch-settlement` terms and, for a tool priced per call, an MPP `Payment` challenge when the fee address's share of that one call (9.99%; 100% with `payoutIsFeeRecipient`) covers the gas of one USDC transfer plus 15%; an MPP client pays that call with one USDC transfer to your split. The 402 of a `tool()` carries the
+2. **paywall:** no payment answers 402 with the x402 `batch-settlement` terms and, for a tool priced per call, an MPP `Payment` challenge when the fee address's share of that one call (2%; 100% with `payoutIsFeeRecipient`) covers the gas of one USDC transfer plus 15%; an MPP client pays that call with one USDC transfer to your split. The 402 of a `tool()` carries the
    x402 `bazaar` discovery extension (`extensions.bazaar`: how to call it, its `inputSchema`, and its `outputSchema`
    if you give one in `tool({ outputSchema })`, else "any JSON") so x402 directories can list it. In the
    `PAYMENT-REQUIRED` header while the extension is at most 4,096 bytes and the header at most 12,288; past that, in
@@ -467,12 +467,12 @@ does not hold, and channels' `list` returns every record the store holds as an a
 ## Background work
 
 Every `tick` seconds, on a timer that does not keep the process alive, the engine stamps channels whose payer started
-a withdrawal, claims idle channels and pays you out through the relay once the 9.99% fee covers the gas, and, for a
+a withdrawal, claims idle channels and pays you out through the relay once the 2% fee covers the gas, and, for a
 gate, buys credit. Serverless: set `tick: false` and call it from your cron:
 
 ```js
 const agents = bridge({
-  name: 'acme', payout: '0xYourWalletAddress', price: '0.02', tick: false,
+  name: 'acme', payout: '0xYourWalletAddress', price: '0.10', tick: false,
 })
 const handle = agents.handle('/agents')
 export default {
@@ -791,7 +791,7 @@ URL the 402 names is `site` + the mount path when `site` is set, else the reques
 The buyer posts `{ channelId, issued, signature }`, signed by the channel's payer over
 `ZEAM Pass refund\nchannel: <id>\nissued: <ISO time>` within 5 minutes, plus `channelConfig` for a channel with no
 calls. The balance goes back through the relay. Our relay pays the gas of a refund when our fee on what the buyer spent covers the gas of the deposit, of the refund and of settling any calls not yet settled, and of every further deposit and every earlier refund it paid for on that channel, with a 15% margin; otherwise the buyer pays the refund's gas, with a 15% margin, in USDC, quoted before the buyer signs that payment. Our fee is the channel's spend times the fee address's share of your
-split (9.99%; 100% with `payoutIsFeeRecipient`), rounded down; the gas, with its margin, is rounded up.
+split (2%; 100% with `payoutIsFeeRecipient`), rounded down; the gas, with its margin, is rounded up.
 
 - Our fee covers the gas: `op: "refunded"`, `gasMicroUSD: 0`.
 - Otherwise: 409 `op: "refund_quote"` (`gas_payment_needed`), an EIP-3009 `TransferWithAuthorization` of the quoted

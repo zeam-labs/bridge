@@ -65,6 +65,18 @@ class Channels:
         self.cfg = cfg
         self.store = store
         self.chain = chain
+        self._depositing = set()
+
+    def deposit_active(self, channel_id):
+        return str(channel_id).lower() in self._depositing
+
+    def checking_deposit(self, channel_id, fn):
+        ident = str(channel_id).lower()
+        self._depositing.add(ident)
+        try:
+            return fn()
+        finally:
+            self._depositing.discard(ident)
 
     def get(self, channel_id):
         return self.store.get(channel_id.lower())

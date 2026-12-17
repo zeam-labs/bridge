@@ -285,6 +285,32 @@ final class Channels
         return method_exists($this->store, 'serialBusy') ? (bool) $this->store->serialBusy(strtolower((string) $channelId)) : false;
     }
 
+    private $depositing = [];
+
+    public function depositActive($channelId)
+    {
+        $id = strtolower((string) $channelId);
+        return isset($this->depositing[$id]) || (method_exists($this->store, 'depositBusy') && (bool) $this->store->depositBusy($id));
+    }
+
+    public function checkingDeposit($channelId, callable $fn)
+    {
+        $id = strtolower((string) $channelId);
+        $locked = method_exists($this->store, 'depositLock');
+        if ($locked && !$this->store->depositLock($id)) {
+            return Verify::invalid(Reason::CHANNEL_BUSY);
+        }
+        $this->depositing[$id] = true;
+        try {
+            return $fn();
+        } finally {
+            unset($this->depositing[$id]);
+            if ($locked) {
+                $this->store->depositUnlock($id);
+            }
+        }
+    }
+
     public function ticket($channelId)
     {
         if (!method_exists($this->store, 'ticket')) {

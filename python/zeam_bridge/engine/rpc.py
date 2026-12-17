@@ -1,6 +1,9 @@
+import http.client
 import json
 import re
+import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from .core import Address, Hex, Num
@@ -41,12 +44,47 @@ class Rpc:
         self.timeout = float(timeout)
         self.connect_timeout = float(connect_timeout)
         self._id = 0
+        self._local = threading.local()
+
+    def _drop(self):
+        conn = getattr(self._local, "conn", None)
+        self._local.conn = None
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    def _post(self, body):
+        parts = urllib.parse.urlsplit(self.url)
+        target = (parts.path or "/") + (("?" + parts.query) if parts.query else "")
+        headers = {"accept": "application/json", "user-agent": USER_AGENT, "content-type": "application/json"}
+        data = body.encode()
+        for attempt in (0, 1):
+            conn = getattr(self._local, "conn", None)
+            reused = conn is not None
+            if conn is None:
+                factory = http.client.HTTPSConnection if parts.scheme.lower() == "https" else http.client.HTTPConnection
+                conn = factory(parts.hostname, parts.port, timeout=self.timeout)
+                self._local.conn = conn
+            try:
+                conn.request("POST", target, data, headers)
+                reply = conn.getresponse()
+                raw = reply.read()
+            except (http.client.HTTPException, OSError):
+                self._drop()
+                if reused and attempt == 0:
+                    continue
+                raise
+            if (reply.getheader("connection") or "").lower() == "close":
+                self._drop()
+            return reply.status, raw
 
     def call(self, method, params=()):
         self._id += 1
         body = json.dumps({"jsonrpc": "2.0", "id": self._id, "method": method, "params": list(params)})
         try:
-            status, _, raw = post_json(self.url, body, self.timeout)
+            status, raw = self._post(body)
         except Exception as e:
             raise RpcError(f"RPC request failed: {e}")
         if status < 200 or status >= 300:

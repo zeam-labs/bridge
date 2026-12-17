@@ -1,6 +1,6 @@
 {
   "name": "@zeambridge/bridge",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "license": "Apache-2.0",
   "author": "ZEAM Labs, LLC <info@zeamlabs.com> (https://www.zeamlabs.com)",
   "homepage": "https://zeambridge.com",
@@ -13,7 +13,7 @@
     "email": "info@zeamlabs.com"
   },
   "type": "module",
-  "description": "ZEAM :: Bridge for your own server: a paywall (x402 and MPP; you keep 90.01%), a key gate, or both, for your MCP and HTTP tools. Runs in your process with your keys; no account, no API key. Formerly @zeam-labs/pass.",
+  "description": "ZEAM :: Bridge for your own server: a paywall (x402 and MPP; you keep 98%), a key gate, or both, for your MCP and HTTP tools. Runs in your process with your keys; no account, no API key. Formerly @zeam-labs/pass.",
   "keywords": [
     "x402",
     "mpp",

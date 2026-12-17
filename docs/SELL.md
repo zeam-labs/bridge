@@ -6,7 +6,7 @@ us. Agents get in with a key. Install the plugin; connect your payout wallet.
 - **Gate:** admits the keys you list. Each call is signed with the agent's key as a zero-value x402 payment: nothing
   is paid, the key needs no funds or ETH, nothing goes on chain. A listed key can sign a grant that admits one other
   key, for one tool or all, until a set time.
-- **Paywall:** agents pay per call in USDC, from a wallet or a pass. You keep 90.01% of every sale. A failed call is
+- **Paywall:** agents pay per call in USDC, from a wallet or a pass. You keep 98% of every sale. A failed call is
   not charged; on a line, a call uses the time it runs.
 - **Both:** listed keys, paid per call.
 
@@ -20,7 +20,7 @@ is no testnet.
 ## Set up
 
 1. **Install the plugin:** Node `@zeambridge/bridge`, Python `zeambridge`, WordPress `ZEAM Bridge`: `npm install @zeambridge/bridge`
-   (Node ≥18) / `pip install zeambridge` (Python ≥3.9) / download https://zeampass.com/downloads/zeam-pass-2.1.1.zip and use
+   (Node ≥18) / `pip install zeambridge` (Python ≥3.9) / download https://zeambridge.com/downloads/zeam-bridge.zip and use
    Plugins → Add New → Upload Plugin; before you activate it, add `define('ZEAM_BRIDGE_KEY', '…');` (32 or more random
    characters) to wp-config.php and keep it.
 2. **Connect your payout wallet.** Your earnings go there. It admits no one; the gate admits the keys you list.
@@ -30,7 +30,7 @@ Node takes these options or reads ./bridge.json; Python takes them as keyword ar
 a settings page.
 
 ```json
-{ "name": "acme", "mode": "paywall", "price": "0.02", "payout": "0xYourWalletAddress" }
+{ "name": "acme", "mode": "paywall", "price": "0.10", "payout": "0xYourWalletAddress" }
 ```
 
 The agent side: [docs/AGENTS.md](../../docs/AGENTS.md).
@@ -96,15 +96,15 @@ Keys: `description`, `inputSchema`, `outputSchema` (the result's JSON Schema, op
 
 ## Money
 
-- **Split.** Earnings go to your split contract: no owner, ZEAM included; no one can change it. It pays 90.01% to
-  your wallet and 9.99% to ZEAM.
+- **Split.** Earnings go to your split contract: no owner, ZEAM included; no one can change it. It pays 98% to
+  your wallet and 2% to ZEAM.
 - **Gas.** An agent needs no ETH to pay on the USDC row without Permit2 (the Permit2 row's one-time approval is sent from the channel's payer), and you, the seller, need none to be paid. ZEAM's relay sends what your Bridge signed, to where it signed it (claims, payouts and refunds for your channels), and agents' deposits and MPP charges, which the agent signed. It pays the gas of every deposit it sends; of a claim or payout when
-  ZEAM's 9.99% fee on it covers that gas; and of an MPP charge on the same rule (a charge whose fee does not cover it is not sent: the call is not delivered and nothing is charged). A refund has its own rule, under Refunds.
-- **Payouts.** Automatic once ZEAM's 9.99% fee on a payout covers its gas. The first payout waits for more sales: it also creates your
+  ZEAM's 2% fee on it covers that gas; and of an MPP charge on the same rule (a charge whose fee does not cover it is not sent: the call is not delivered and nothing is charged). A refund has its own rule, under Refunds.
+- **Payouts.** Automatic once ZEAM's 2% fee on a payout covers its gas. The first payout waits for more sales: it also creates your
   split, which costs more gas.
 - **Deposits.** An agent's first call on a channel deposits at least the deposit floor: your price per call, or the gas floor where that is higher (it tracks the gas price and the ETH price; your 402's `deposit` line states the live figure); later
   calls spend it, and a later top-up meets the same floor.
-- **Refunds.** The unspent balance goes back to the agent through the relay. Our relay pays the gas of a refund when our fee on what the buyer spent covers the gas of the deposit, of the refund and of settling any calls not yet settled, and of every further deposit and every earlier refund it paid for on that channel, with a 15% margin; otherwise the buyer pays the refund's gas, with a 15% margin, in USDC, quoted before the buyer signs that payment. Our fee is 9.99% of what the
+- **Refunds.** The unspent balance goes back to the agent through the relay. Our relay pays the gas of a refund when our fee on what the buyer spent covers the gas of the deposit, of the refund and of settling any calls not yet settled, and of every further deposit and every earlier refund it paid for on that channel, with a 15% margin; otherwise the buyer pays the refund's gas, with a 15% margin, in USDC, quoted before the buyer signs that payment. Our fee is 2% of what the
   buyer spent, and all of it when your payout is the fee address. The relay prices the gas, public at
   `https://api.zeampass.com/relay/quote`. Nothing is claimed for you from it. `selfSend`: the
   agent gets a signed refund of the full balance and sends it from any wallet with ETH on Base for gas. Without you:
@@ -114,15 +114,15 @@ Keys: `description`, `inputSchema`, `outputSchema` (the result's JSON Schema, op
   refuse its refund, the pass service hands that buyer's funding wallet the same escrow withdrawal to broadcast itself; the
   pass service does not send it or pay its gas.
 - **MPP clients.** For a tool priced per call, your 402 also carries an MPP `Payment` challenge (the
-  `WWW-Authenticate: Payment` header) when ZEAM's fee on that one call (9.99% of it; all of it when your payout is the fee address) covers the gas of one USDC transfer plus 15%; an MPP
+  `WWW-Authenticate: Payment` header) when ZEAM's fee on that one call (2% of it; all of it when your payout is the fee address) covers the gas of one USDC transfer plus 15%; an MPP
   client pays that call with one USDC transfer to your split. Nothing to set up. Below that price, a tool priced per
   call is offered x402 and, on Node where you have turned sessions on, an MPP session (MPP sessions, below), with no
   charge. A tool priced by use and a purchase of line time are offered x402 only: no charge and no session.
   A time tool called without a line is a tool priced per call here, at its `callUSD`.
 - **Stock x402 clients.** Stock x402 clients deposit 5x your price. They work when your price is at least 1/5 of the
-  deposit floor in your 402 `deposit` line. That line states the live figure. Above your price, the floor is worked from the Base gas price and the ETH price (the relay's `GET /quote` states both, as `gasPriceWei` and `ethUSD`): a deposit's gas is ceil(145,000 × `gasPriceWei` × `ethUSD` / 10^12) micro-USD, and the floor is ceil(that gas × 1.25 / 0.0999) micro-USD; a stock client needs a price of at least a fifth of it. An illustration at stated inputs, not today's floor: at a `gasPriceWei` of 6000000 (0.006 gwei) and an `ethUSD` of 2400, a deposit's gas is 2088 micro-USD and the floor is ceil(2088 × 1.25 / 0.0999) = 26127 micro-USD; a 402 that says "First call on a channel deposits at least $0.026127" works for a price of $0.005226 and up. Line time follows the same
+  deposit floor in your 402 `deposit` line. That line states the live figure. Above your price, the floor is worked from the Base gas price and the ETH price (the relay's `GET /quote` states both, as `gasPriceWei` and `ethUSD`): a deposit's gas is ceil(145,000 × `gasPriceWei` × `ethUSD` / 10^12) micro-USD, and the floor is ceil(that gas × 1.25 / 0.02) micro-USD; a stock client needs a price of at least a fifth of it. Line time follows the same
   rule: on a new channel a stock client's first purchase must cost at least 1/5 of the floor, so it buys that many
-  milliseconds or more; a pass and the Pass client deposit enough for a small purchase. Use the Pass client
+  milliseconds or more; a pass and the Pass client deposit enough for a small purchase. Use the Pass client (`@zeampass/client`)
   4.0.0 or later: earlier versions, formerly `@zeam-labs/x402-mcp-bridge`, read `X402_…` settings.
 
 ## MPP sessions
@@ -143,7 +143,7 @@ the escrow, and what a session earns you passes through your payee contract, bel
   x402, and its balance sits in the x402 batch-settlement escrow.
 - **Your payee.** A session pays your `SessionPayee` contract, at the factory's `addressOf(your settle key's address,
   your split)`. It signs for your split, which cannot sign, and forwards all it receives to it; your split and its
-  90.01% and 9.99% are as they were. Your 402 publishes the split, its salt and the settle key's address beside the
+  98% and 2% are as they were. Your 402 publishes the split, its salt and the settle key's address beside the
   challenge so a buyer can check the payee. The relay creates the payee with your first session payout.
 - **Settlement.** Each background run claims session channels that have been idle 20 seconds, once ZEAM's fee on what
   it claims covers the gas. The payout that follows sweeps the payee to your split, distributes the split and
@@ -235,7 +235,7 @@ What a buyer signs and checks: [docs/AGENTS.md](../../docs/AGENTS.md), section 7
 - `creditWallet`: its `address` and `usdcMicro` balance.
 - `chainError`: the chain read for the figures above failed.
 
-**Payouts below break-even.** The relay pays out when ZEAM's 9.99% of the payout covers its gas; you keep 90.01%. The
+**Payouts below break-even.** The relay pays out when ZEAM's 2% of the payout covers its gas; you keep 98%. The
 gas is priced live: your Bridge asks the relay, which estimates the payout transaction itself at the current gas price,
 adds Base's L1 fee and 15%. Only when the relay cannot be asked does your Bridge fall back to its own fixed estimate. A
 payout (claim, settle, distribute, withdraw) goes out as one Multicall3 transaction in that order, all or nothing.
